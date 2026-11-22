@@ -1,9 +1,8 @@
 import './window.css';
-import { cashtabTokenUrl } from '../domain/cashtab';
 import { formatXecRate } from '../domain/fiat';
 import { formatXec, isUnbuyable } from '../domain/money';
 import { fitsQr } from '../domain/qr';
-import { parseBlockParam, payLandingUrl } from '../domain/route';
+import { itemLandingUrl, parseBlockParam, payLandingUrl, stallPath } from '../domain/route';
 import type { StallView, WallPayment, WindowParams } from '../domain/state';
 import type { StallHandlers } from './render';
 import {
@@ -92,29 +91,70 @@ export const WINDOW_QR_PX = 360;
 export const WINDOW_QR_MIN_PX = 280;
 
 /**
+ * How many hex characters of the token id a wall's listing code writes after
+ * `?item=` (D-2026-11-22-05, -06, widened by -09): 28, which is 112 bits.
+ *
+ * Why not the whole 64 the decoration links write. The code is printed and
+ * read across a room, so its width is density: `qrSvg` adds eight quiet
+ * modules to the data modules to make the span. With 64 hex the address-route
+ * link is a 57 span at `https://stall.cash` and the project's own pages.dev
+ * host and 61 at its preview alias
+ * (4.91 and 4.59px a module at `WINDOW_QR_MIN_PX`), under the 5.17 bar
+ * `the-window-code-is-the-size-the-module-tests-pin` holds.
+ *
+ * Why 28 and not 32. At 28 the address-route link is a 49 span at
+ * `https://stall.cash` and the project's pages.dev host and 53 at a
+ * deployment alias and at the preview alias (5.71 and 5.28px a module at the
+ * floor, 7.35 and 6.79 at the 360 ceiling), so the floor, `WINDOW_QR_PX` and
+ * every wall layout stand on every host the project serves. At 32 the preview
+ * alias is 57 (4.91), which is under the bar.
+ *
+ * Why not the 12 a quote's link writes. `?item=` resolves against the agora
+ * book, where anyone can plant a listing in any stall's group (CLAUDE.md
+ * §10's gift listing), and a short prefix is a match a stranger can grind: 48
+ * bits would open THEIR token's face when the seller's has sold out. 112 bits
+ * cannot be ground. The parse reads 12 to 64 and is unchanged.
+ */
+export const WALL_ITEM_PREFIX_CHARS = 28;
+
+/**
  * Which code a row carries, and it is not the same code on the two rails.
  *
  * A **quote** goes to this page's own pay sheet: `payLandingUrl` writes
  * `?pay=<prefix>`, which `applyPayHint` resolves against `quotedItems` and
- * opens the sheet for. That road is shipped and tested.
+ * opens the sheet for.
  *
- * A **listing** goes to Cashtab's token page — the destination the Buy control
- * on the item face already takes, `action`-less as §2 requires, where every
- * offer is listed and the buyer picks a row. `applyPayHint` would answer
- * `PAY_HINT_UNKNOWN` for a listing, because a covenant is not a quote, so
- * pointing a listing's code at this page would print "this stall does not
- * quote that" to somebody standing in the shop.
+ * A **listing** goes to this stall's own listing face: `?item=` on the stall's
+ * **address** route, which `applyItemHint` resolves against the book this page
+ * read and opens that token's face for, where the covenant's figure, the stock
+ * and the two Cashtab lines stand and the face's own Buy control reaches
+ * Cashtab's action-less token page (§2). The address route and never the path
+ * the seller opened, because a pubkey path is four modules denser (see
+ * `WALL_ITEM_PREFIX_CHARS`); it needs the address, and with none known there
+ * is no link, so no code.
  *
  * Two things this cannot promise and so does not say (`WINDOW_SCAN_ITEM` is
- * "open", never "buy"): Cashtab's `prepareBuyableOffers` drops offers this
- * page can paint, so the row may be missing from the page its own code opens
- * (§10); and that page lists every maker's offers, not this seller's alone,
- * which is §2's deliberate refusal of `action=BUY`.
+ * "open", never "buy"): the link opens a face only while the listing is still
+ * in this stall's book when it is scanned, and says so otherwise; and the
+ * face's Buy control hands over to Cashtab, whose `prepareBuyableOffers` drops
+ * offers this page can paint (§10).
  */
-export function windowItemLink(tokenId: string, rail: 'listing' | 'quote'): string | undefined {
-    return rail === 'quote'
-        ? payLandingUrl(stallBaseUrl(), tokenId)
-        : cashtabTokenUrl(tokenId);
+export function windowItemLink(
+    tokenId: string,
+    rail: 'listing' | 'quote',
+    address?: string,
+): string | undefined {
+    if (rail === 'quote') {
+        return payLandingUrl(stallBaseUrl(), tokenId);
+    }
+    if (address === undefined || address === '') {
+        return undefined;
+    }
+    return itemLandingUrl(
+        `${location.origin}${stallPath(address)}`,
+        tokenId,
+        WALL_ITEM_PREFIX_CHARS,
+    );
 }
 
 /**
@@ -420,12 +460,12 @@ function listingRow(listing: TokenListing, view: StallView, withCode: boolean): 
     head.append(price);
 
     // No code for an offer nobody can take (the owner's C, 2026-09-24): the
-    // code opens Cashtab's token page, which the listing face refuses to
-    // link for the same offer ("Cashtab will not show this row either").
+    // code opens this stall's own face for it, which refuses to link
+    // Cashtab for the same offer ("Cashtab will not show this row either").
     // The cycle skips such a listing outright (`cycleListings`), so this is
     // the fence behind that rule rather than a card anyone should see.
     if (withCode && !unbuyable) {
-        const link = windowItemLink(offer.tokenId, 'listing');
+        const link = windowItemLink(offer.tokenId, 'listing', view.address);
         if (link !== undefined) {
             head.append(codePlate(link, copy.WINDOW_SCAN_ITEM, 'sw-qr'));
         }
@@ -1115,7 +1155,7 @@ export function renderShopWindow(
     const rail = windowRail(view, params, view.windowRail ?? 'listings');
     const cycle = params.mode === 'cycle';
     // The customer's own half, on the quotes rail alone: a listing's road off
-    // this wall is Cashtab's token page, and "Pay several" is the quotes
+    // this wall is its face and then Cashtab, and "Pay several" is the quotes
     // rail's feature (`private/design/touch-2026-09-21/`).
     const touch = wallTouches(params) && rail === 'quotes';
     const selection = view.selection ?? new Map<string, bigint>();

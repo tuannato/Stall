@@ -2340,10 +2340,11 @@ export function broadcastMore(n: number): string {
 /**
  * What a code on one item does, and it is deliberately not "buy".
  *
- * A quote's code opens this page's pay sheet; a listing's opens Cashtab's
- * token page, where every maker's offers are listed and the buyer picks a row
- * (§2 — no `action=BUY`). Neither is a purchase, and Cashtab may not even show
- * the row this screen is advertising (§10), so the word is "open".
+ * A quote's code opens this page's pay sheet; a listing's opens this stall's
+ * own face for the item (`?item=`), whose Buy control reaches Cashtab's
+ * action-less token page (§2 — no `action=BUY`). Neither is a purchase, and
+ * the listing may have gone from the book by the time it is scanned, so the
+ * word is "open".
  */
 export const WINDOW_SCAN_ITEM = 'Scan to open this item';
 
@@ -2729,7 +2730,7 @@ export const windowApart = (unit: string): string =>
 
 export const WINDOW_PAYCODE_SWITCH = 'Show a code that pays each quote';
 export const WINDOW_PAYCODE_WHY =
-    'On by default. Turn it off for a screen that only shows prices, where a customer pays at the counter instead of from the wall. The listings keep their code either way: it opens the item in Cashtab and pays nobody.';
+    'On by default. Turn it off for a screen that only shows prices, where a customer pays at the counter instead of from the wall. The listings keep their code either way: it opens the item on this stall and pays nobody.';
 
 /**
  * The switch REVEALS the setting; the control inside it sets the lock.

@@ -276,9 +276,21 @@ export function parseItemParam(search: string): string | undefined {
  * token's face when the seller's has sold out, or "several" while both stand.
  * A 64-hex prefix is the token id itself, so neither can happen. These links
  * are hrefs, not printed codes, so the length costs no QR modules.
+ *
+ * `chars` is for the one writer that IS a printed code, the shop window's
+ * (`WALL_ITEM_PREFIX_CHARS`, src/ui/window.ts, which says why 32): a width
+ * the parse would not read (under `MIN_ITEM_PARAM_CHARS` or over 64) writes
+ * no link.
  */
-export function itemLandingUrl(base: string, tokenId: string): string | undefined {
-    return landingUrl(base, tokenId, ITEM_PARAM, 64);
+export function itemLandingUrl(
+    base: string,
+    tokenId: string,
+    chars: number = 64,
+): string | undefined {
+    if (!Number.isInteger(chars) || chars < MIN_ITEM_PARAM_CHARS || chars > 64) {
+        return undefined;
+    }
+    return landingUrl(base, tokenId, ITEM_PARAM, chars);
 }
 
 /** No accepted value is longer than `lower-third` / `transparent` / `listings`. */

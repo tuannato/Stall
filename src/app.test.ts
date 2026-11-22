@@ -41,7 +41,8 @@ vi.mock('./net/live', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./net/live')>()),
     watchStall: () => ({ close: () => {}, pause: () => {}, resume: () => {} }),
 }));
-import { parseSellerParam, sellerFromPath, stallPath } from './domain/route';
+import { parseItemParam, parseSellerParam, sellerFromPath, stallPath } from './domain/route';
+import { windowItemLink } from './ui/window';
 import type { StallOffer } from './domain/state';
 import {
     HOME_LEDE,
@@ -1942,6 +1943,77 @@ describe('an-item-hint-opens-the-listing-face-for-exactly-one-listing', () => {
             await flush();
             expect(itemFace(root), itemHint).not.toBeNull();
         }
+    });
+});
+
+describe('a-wall-listing-code-opens-the-listing-face-on-a-phone', () => {
+    /**
+     * The shop window's listing code (D-2026-11-22-05, -06): the code's own
+     * link, taken as a scan would take it: the page's location is set to the
+     * link (the address path, no window params) and the query goes through
+     * the parse, then the app boots on it. The loader is a stub that hands
+     * the parsed hint to the view, so `withUrlParams` and the address route's
+     * own resolve are held by the cases near `?item=` above and in
+     * app.live.test.ts, not here. The code's text is not in the DOM (`qrSvg`
+     * draws a path), so the composer the card calls is the source;
+     * `a-window-code-opens-the-road-its-own-rail-has` holds the card to it.
+     */
+    const scanned = (tokenId: string) => {
+        const link = new URL(windowItemLink(tokenId, 'listing', ADDR) ?? 'about:blank');
+        window.history.replaceState(null, '', `${link.pathname}${link.search}`);
+        return { link, itemHint: parseItemParam(link.search) };
+    };
+
+    it('reads as the address route and opens the face of the listing it names', async () => {
+        const { link, itemHint } = scanned(QUOTED);
+        expect(sellerFromPath(link.pathname)).toBe(stallPath(ADDR).slice('/s/'.length));
+        expect(itemHint).toBe(QUOTED.slice(0, 28));
+        const root = document.createElement('div');
+        boot(root, async () => listedQuotedStall({ prices: new Map(), itemHint }));
+        await flush();
+        expect(itemFace(root)).not.toBeNull();
+        expect(root.querySelector('[data-role="item-back"]')?.textContent).toBe(ITEM_BACK_LISTINGS);
+        expect(itemNote(root)).toBeUndefined();
+    });
+
+    it('opens the face for a listing whose 12-hex prefix another listing shares, because 28 hex is not shared', async () => {
+        expect(QUOTED_TWIN.slice(0, 12)).toBe(QUOTED.slice(0, 12));
+        const { itemHint } = scanned(QUOTED);
+        const root = document.createElement('div');
+        boot(root, async () =>
+            quotedStall({
+                fetch: {
+                    kind: 'offers',
+                    offers: [
+                        QUOTED_OFFER,
+                        { ...QUOTED_OFFER, outpoint: { txid: 'ac'.repeat(32), outIdx: 0 }, tokenId: QUOTED_TWIN },
+                    ],
+                },
+                prices: new Map(),
+                itemHint,
+            }),
+        );
+        await flush();
+        expect(itemFace(root)).not.toBeNull();
+        expect(itemNote(root)).toBeUndefined();
+    });
+
+    it('never opens a planted token that only shares a short prefix, once the listing is gone', async () => {
+        const { itemHint } = scanned(QUOTED);
+        const root = document.createElement('div');
+        boot(root, async () =>
+            quotedStall({
+                fetch: {
+                    kind: 'offers',
+                    offers: [{ ...QUOTED_OFFER, outpoint: { txid: 'ac'.repeat(32), outIdx: 0 }, tokenId: QUOTED_TWIN }],
+                },
+                prices: new Map(),
+                itemHint,
+            }),
+        );
+        await flush();
+        expect(itemFace(root)).toBeNull();
+        expect(itemNote(root)).toBe(ITEM_HINT_UNKNOWN);
     });
 });
 

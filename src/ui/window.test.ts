@@ -4,10 +4,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import * as copy from './copy';
-import { holdsLivePaint, overlayMounts, renderStall, resetIconsForTests } from './render';
+import { holdsLivePaint, overlayMounts, qrSvg, renderStall, resetIconsForTests } from './render';
 import {
     WALL_BREAK_TIER,
     WALL_FIGURE_CEILINGS,
+    WALL_ITEM_PREFIX_CHARS,
     WALL_NARROW_LISTING_CHARS,
     WALL_NARROW_QUOTE_CHARS,
     WINDOW_QR_MIN_PX,
@@ -26,10 +27,11 @@ import {
 import { nextCard } from '../domain/window';
 import { setWallFigureGauge } from './wallFit';
 import type { TokenPrice } from '../domain/description';
-import { cashtabTokenUrl } from '../domain/cashtab';
+import { encodeCashAddress } from 'ecashaddrjs';
+import { shaRmd160, fromHex } from 'ecash-lib';
 import { formatXec } from '../domain/money';
 import { qrMatrix } from '../domain/qr';
-import { payLandingUrl } from '../domain/route';
+import { itemLandingUrl, parseItemParam, payLandingUrl, stallPath } from '../domain/route';
 import type { StallHandlers } from './render';
 import type { StallOffer, StallView, TokenMeta, WindowParams } from '../domain/state';
 
@@ -169,7 +171,7 @@ describe('a-shop-window-carries-no-controls', () => {
         expect(root.querySelector('.stall-foot')).toBeNull();
         expect(root.querySelector('[data-role="shop-tabs"]')).toBeNull();
         // Cycle has no list to choose from, and the listings rail's road off
-        // this wall is Cashtab's token page: neither paints a control.
+        // this wall is its face and then Cashtab: neither paints a control.
         for (const off of [
             windowView({ show: 'quotes', mode: 'cycle', touch: true }, { prices: new Map([[BEANS, QUOTE_USD]]) }),
             windowView({ show: 'listings', mode: 'browse', touch: true }),
@@ -701,24 +703,67 @@ describe('the-window-shows-one-rail-and-rotates-between-them', () => {
 
 describe('a-window-code-opens-the-road-its-own-rail-has', () => {
     /**
-     * A quote's code opens this page's pay sheet; a listing's opens Cashtab's
-     * token page. `applyPayHint` resolves a `?pay=` hint against `quotedItems`
-     * alone, so a listing's code aimed here would tell somebody standing in
-     * the shop that this stall does not quote the thing on the screen in front
-     * of them.
+     * A quote's code opens this page's pay sheet; a listing's opens this
+     * stall's own face for the item, `?item=` on the stall's ADDRESS route and
+     * 28 hex of the token id (D-2026-11-22-05, -06, -09). Never Cashtab's token page
+     * and never `?pay=`, which resolves against quotes alone and would answer
+     * "this stall does not quote" over a listing.
      */
-    it('sends a listing to Cashtab’s token page and a quote to the pay sheet', () => {
-        const listing = windowItemLink(BEANS, 'listing');
-        // The same composer the item face's Buy control already uses.
-        expect(listing).toBe(cashtabTokenUrl(BEANS));
-        // No action on the Cashtab link: §2's deep link takes the cheapest
-        // affordable offer and never names the maker, so on a per-seller
-        // stall it can quietly sell a competitor's tokens.
+    const VALID_ADDR = encodeCashAddress('ecash', 'p2pkh', shaRmd160(fromHex(PK)));
+
+    it('sends a listing to its own face by address and a quote to the pay sheet', () => {
+        const listing = windowItemLink(BEANS, 'listing', VALID_ADDR) ?? '';
+        const url = new URL(listing);
+        expect(url.origin).toBe(location.origin);
+        expect(url.pathname).toBe(stallPath(VALID_ADDR));
+        expect(url.pathname).not.toContain(PK);
+        expect(url.searchParams.get('item')).toBe(BEANS.slice(0, WALL_ITEM_PREFIX_CHARS));
+        expect(listing).not.toContain('pay=');
+        expect(listing).not.toContain('cashtab');
         expect(listing).not.toContain('action=');
+        expect(parseItemParam(url.search)).toBe(BEANS.slice(0, 28));
 
         const quote = windowItemLink(BEANS, 'quote') ?? '';
         expect(quote).toContain('?pay=');
-        expect(quote).not.toBe(cashtabTokenUrl(BEANS));
+        expect(quote).not.toContain('item=');
+    });
+
+    it('pins the wall listing prefix by value', () => {
+        expect(WALL_ITEM_PREFIX_CHARS).toBe(28);
+    });
+
+    it('writes no listing link without an address', () => {
+        expect(windowItemLink(BEANS, 'listing')).toBeUndefined();
+        expect(windowItemLink(BEANS, 'listing', '')).toBeUndefined();
+    });
+
+    /**
+     * The card paints the code of exactly that composer, address route and
+     * all, for a wall opened by either path: the view's route is a real
+     * resolved one (`pubkey`, with its address) and the page's location is
+     * each opened path in turn.
+     */
+    it('paints a listing card’s code from the address route, whichever path the stall opened by', () => {
+        const codeOf = (root: HTMLElement): string =>
+            root.querySelector('.sw-qr path')?.getAttribute('d') ?? '';
+        const want = qrSvg(windowItemLink(BEANS, 'listing', VALID_ADDR) ?? '', 'x')
+            .querySelector('path')
+            ?.getAttribute('d');
+        const route = { kind: 'pubkey' as const, pubkeyHex: PK, address: VALID_ADDR };
+        for (const opened of [stallPath(PK), stallPath(VALID_ADDR)]) {
+            window.history.replaceState(null, '', `${opened}?view=window`);
+            const root = paint(
+                windowView({ show: 'listings', mode: 'cycle' }, { route, address: VALID_ADDR }),
+            );
+            expect(codeOf(root), opened).not.toBe('');
+            expect(codeOf(root), opened).toBe(want);
+            // The link itself names the address path, never the opened pubkey one.
+            expect(windowItemLink(BEANS, 'listing', VALID_ADDR), opened).toContain(stallPath(VALID_ADDR));
+        }
+        window.history.replaceState(null, '', '/');
+        // No address on the view: no code at all, never a Cashtab one.
+        const bare = paint(windowView({ show: 'listings', mode: 'cycle' }, { address: undefined }));
+        expect(bare.querySelectorAll('.sw-qr')).toHaveLength(0);
     });
 
     it('says open, never buy', () => {
@@ -910,27 +955,82 @@ describe('the-window-code-is-the-size-the-module-tests-pin', () => {
          * module on the host §9 names. Changing the domain now turns this red
          * instead of shrinking a code on somebody's wall.
          */
-        const ORIGINS = ['https://stall.cash', 'https://stall-cash.pages.dev'];
+        /*
+         * The apex, and three dummy origins that stand in, by LENGTH, for the
+         * project's own Pages host, a per-deployment hash alias and the
+         * preview alias (named in the gitignored deploy/README.md); only the
+         * length reaches the QR version, and each span is the real host's. A
+         * listed host cannot turn red when the real one is longer, so the
+         * lengths are the real ones.
+         */
+        const ORIGINS = [
+            'https://stall.cash',
+            'https://dummy-abc.pages.dev',
+            'https://0123abcd.dummy-abc.pages.dev',
+            'https://preview-direct.dummy-abc.pages.dev',
+        ];
         const ID = 'a'.repeat(64);
         const PK = '02' + '11'.repeat(32);
-        const ADDR = 'qpjq0dcnn4j0c7lnrjqxpqk3z2qz0mfvyv8qyqz3hn';
-        let worst = 0;
+        const ADDR = encodeCashAddress('ecash', 'p2pkh', shaRmd160(fromHex(PK)));
+        const bar = 5.17;
+        const span = (link: string | undefined) => qrMatrix(link ?? '').length + 8;
+        /*
+         * The one named exception, and a pre-existing one: a pubkey-route
+         * quote code is a 57 span at the preview alias (4.91px a module at the floor), under the bar. It is
+         * not new with the listing code and is not hidden by dropping the
+         * host: PLAN § Open. Everything else is held.
+         */
+        const EXCEPTION = (origin: string, seller: string) =>
+            origin === 'https://preview-direct.dummy-abc.pages.dev' && seller === PK;
+        const addrPath = stallPath(ADDR).slice('/s/'.length);
         for (const origin of ORIGINS) {
-            for (const seller of [ADDR, PK]) {
-                for (const link of [
-                    payLandingUrl(`${origin}/s/${seller}`, ID),
-                    `${origin}/s/${seller}`,
-                ]) {
+            for (const seller of [addrPath, PK]) {
+                const links = [payLandingUrl(`${origin}/s/${seller}`, ID), `${origin}/s/${seller}`];
+                if (EXCEPTION(origin, seller)) {
+                    expect(
+                        WINDOW_QR_MIN_PX / span(links[0]),
+                        'the named exception was fixed: drop it and its PLAN § Open line',
+                    ).toBeLessThan(bar);
+                    links.shift();
+                }
+                for (const link of links) {
                     // `qrSvg` draws four quiet modules each side, so the box
                     // covers the data span plus eight.
-                    worst = Math.max(worst, qrMatrix(link ?? '').length + 8);
+                    expect(WINDOW_QR_MIN_PX / span(link), `${origin} ${seller.slice(0, 4)}`).toBeGreaterThanOrEqual(bar);
                 }
             }
         }
-        worst = Math.max(worst, qrMatrix(cashtabTokenUrl(ID) ?? '').length + 8);
-        // 5.17 is the only density this project has watched a phone read;
-        // 3.60 is the only one it has watched fail (CLAUDE.md §9).
-        expect(WINDOW_QR_MIN_PX / worst).toBeGreaterThanOrEqual(5.17);
+        // The wall's listing code, written through `windowItemLink` itself on
+        // each origin (the composer reads `location`, so it is stubbed): always
+        // the address route, whatever path the seller opened.
+        try {
+            for (const origin of ORIGINS) {
+                vi.stubGlobal('location', { origin, pathname: `/s/${PK}`, search: '' });
+                const link = windowItemLink(ID, 'listing', ADDR);
+                expect(link, origin).toBe(`${origin}${stallPath(ADDR)}?item=${ID.slice(0, WALL_ITEM_PREFIX_CHARS)}`);
+                expect(WINDOW_QR_MIN_PX / span(link), origin).toBeGreaterThanOrEqual(bar);
+            }
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    /**
+     * The widths D-2026-11-22-06 and -09 rejected are still under the bar at
+     * the preview alias, which is why the wall writes the address route at 28.
+     * If this goes red the floor or the hosts moved, not a density failure:
+     * the decision can be made again.
+     */
+    it('keeps the rejected widths under the bar, so the choice is still the reason', () => {
+        const ID = 'a'.repeat(64);
+        const PK = '02' + '11'.repeat(32);
+        const ADDR = encodeCashAddress('ecash', 'p2pkh', shaRmd160(fromHex(PK)));
+        const origin = 'https://preview-direct.dummy-abc.pages.dev';
+        const span = (link: string | undefined) => qrMatrix(link ?? '').length + 8;
+        const why = 'D-2026-11-22-09’s rejected widths now clear the bar: the decision can be re-made';
+        expect(WINDOW_QR_MIN_PX / span(itemLandingUrl(`${origin}${stallPath(ADDR)}`, ID, 32)), why).toBeLessThan(5.17);
+        expect(WINDOW_QR_MIN_PX / span(itemLandingUrl(`${origin}${stallPath(ADDR)}`, ID, 64)), why).toBeLessThan(5.17);
+        expect(WINDOW_QR_MIN_PX / span(itemLandingUrl(`${origin}/s/${PK}`, ID, 28)), why).toBeLessThan(5.17);
     });
 });
 

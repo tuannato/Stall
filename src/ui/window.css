@@ -217,11 +217,14 @@
  * 360px is a third of 1080, the floor `every-format-keeps-the-qr-at-a-third-
  * of-the-short-side` already applies to a poster, "because a code small
  * against the sheet it is on is a code nobody scans across a market" — and a
- * wall is that argument at its strongest. At the densest destination this
- * screen has (Cashtab's token page, 41 data modules in a 49 span) that is
- * 7.35px a module, against the project's only bracket of 5.17 read and 3.60
- * refused. `the-window-code-is-the-size-the-module-tests-pin` holds the
- * number here to `WINDOW_QR_PX`.
+ * wall is that argument at its strongest. The densest code the wall writes
+ * (a listing's `?item=` link on the address route, `WALL_ITEM_PREFIX_CHARS`
+ * hex) is a 49 span at `https://stall.cash` and 53 at a deployment alias or
+ * `preview-direct`: 7.35 and 6.79px a module at 360, 5.71 and 5.28 at the
+ * floor, against the 5.17 bar
+ * `the-window-code-is-the-size-the-module-tests-pin` holds (its one named
+ * exception is a pubkey-route quote code at `preview-direct`, 57, PLAN § Open).
+ * That test holds the number here to `WINDOW_QR_PX`.
  */
 .stall.shop-window .sw-qr svg,
 .stall.shop-window .sw-plate svg {

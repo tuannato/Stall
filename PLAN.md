@@ -160,6 +160,25 @@ working accept, and there is no accept.
   stall that sells it. Never `action=BUY`, which takes the cheapest offer of
   the token and can sell another maker's. A well-formed `?pay=` beside an
   `?item=` wins.
+- **The wall's listing code opens this stall's own listing face, by `?item=`
+  on the address route and 28 hex of the token id (owner, 2026-11-22,
+  D-2026-11-22-05, -06 and -09).** It used to open Cashtab's token page; the
+  face is what `?item=` now lands on, and its Buy control still reaches
+  Cashtab. A printed code is read across a room and its width is density, so
+  the link is the address route (never the pubkey path, denser by four
+  modules) and 28 of the 64 hex: a 49 span at `https://stall.cash` and
+  the project's pages.dev host, 53 at a deployment alias and at its preview
+  alias (5.71 and 5.28px a module at
+  the 280 floor, 7.35 and 6.79 at 360), above the 5.17 bar
+  `the-window-code-is-the-size-the-module-tests-pin` holds on all four hosts,
+  so the floor and every wall layout stand. 32 hex was 57 at the preview
+  alias and was refused for it. 28 hex is 112 bits, which no stranger can
+  grind: the 12 a quote's code writes would let a planted listing share it.
+  The decoration links keep the whole 64. With no address known the card
+  draws no code. The quote's code is unchanged. **The cost, stated:** a wall
+  opened at `/s/<pubkey>` writes the address route; a busy stall whose
+  address walk stops at our page cap answers `ITEM_HINT_UNREAD` on every
+  scan, and each scan pays the address's history walk before the book is read.
 - **The first-fold rule for nodes below the goods binds at the page passes'
   heights, not below them (owner, 2026-11-21, by recommendation).** It is
   measured where the billboard paints (844 and 900 tall); on a shorter phone a
@@ -1131,6 +1150,18 @@ money path this app can have, because nothing on it is derived.
 
 ## Open — ask before assuming
 
+- **A pubkey-route quote code is a 57 span at the preview alias (found by the
+  wall item-code critic, 2026-11-22).** A quote's landing code written on the
+  pubkey route at the project's preview alias is 57 modules: 4.91px a module at
+  the 280 floor, under the 5.17 bar the size test holds. (The shop's code there
+  is 53 and held.) Older than the wall's listing code, and only a preview host;
+  the test names it as its one exception and asserts it stays under the bar, so
+  it goes red the day it is fixed. Not decided: shorten the quote prefix there,
+  or write the address route for those codes too.
+- **`/guide`'s "Every code opens this page — never a wallet." is false for the
+  touch wall's payment plate (critic, 2026-11-22).** That plate is a BIP21 code
+  that pays. The wall's listing code now makes the sentence true for listings
+  and quotes; the plate is the exception. Not fixed here.
 - **Decoration motion and the probe's reads of it (generic, from the 8i3
   reviews).** (1) Decoration clocks restart on every repaint, so a slow drift,
   a crawling mover or a rain jump begins again; keeping the clocks across

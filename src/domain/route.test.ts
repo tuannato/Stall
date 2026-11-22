@@ -457,6 +457,15 @@ describe('a-stall-composed-item-link-names-the-whole-token-id', () => {
 });
 
 describe('a-landing-link-names-an-item-by-a-prefix', () => {
+    it('writes a shorter prefix only where the parse would read it back', () => {
+        const id = 'cd'.repeat(32);
+        expect(itemLandingUrl('/s/abc', id, 28)).toBe(`/s/abc?item=${'cd'.repeat(14)}`);
+        expect(parseItemParam(`?item=${'cd'.repeat(14)}`)).toBe('cd'.repeat(14));
+        expect(itemLandingUrl('/s/abc', id, 11)).toBeUndefined();
+        expect(itemLandingUrl('/s/abc', id, 65)).toBeUndefined();
+        expect(itemLandingUrl('/s/abc', id, 12.5)).toBeUndefined();
+    });
+
     /**
      * The base is passed in, never read from `location`: this module is pure,
      * and a domain function reaching for the browser's URL is the wall §9
