@@ -159,7 +159,7 @@ import { shortTokenId, TOKEN_NAME_MAX_CHARS } from '../domain/text';
 import { broadcastCards, broadcastFigure, broadcastRail, broadcastTurns } from './broadcast';
 import { encodeMultiPaymentMemoHex, encodePaymentMemoHex } from '../domain/payment';
 import { selectionSats as selectionSatsOf } from '../domain/selection';
-import { payLandingUrl, stallPath } from '../domain/route';
+import { itemLandingUrl, payLandingUrl, stallPath } from '../domain/route';
 import { EMBED_HEIGHT, EMBED_WIDTH, embedImagePath, embedSnippet } from '../domain/embed';
 import {
     lastDrawnPosterSpec,
@@ -2823,6 +2823,13 @@ describe('a-shared-link-carries-only-the-params-this-app-honours', () => {
         const origin = window.location.origin;
         const junk = shareWith('?view=broadcast&preset=rail&cards=quotes&junk=1&pay=abcdef123456');
         expect(junk.value).toBe(`${origin}/s/x`);
+        // An `?item=` landing is a link to one listing's face, not where the
+        // stall lives: a seller who opened their stall from one shares the
+        // stall.
+        const item = shareWith('?item=abcdef123456');
+        expect(item.value).toBe(`${origin}/s/x`);
+        const both = shareWith(`?item=abcdef123456&m=${HINT}`);
+        expect(both.value).toBe(`${origin}/s/x?m=${HINT}`);
         const hinted = shareWith(`?view=broadcast&m=${HINT}&junk=1`);
         expect(hinted.value).toBe(`${origin}/s/x?m=${HINT}`);
         const malformed = shareWith(`?m=${HINT.slice(0, 63)}`);
@@ -4531,9 +4538,14 @@ describe('a-decoration-is-chosen-where-the-look-is', () => {
         const beetle = SHIPPED_ATTACHMENTS.find(
             (r) => r.themeId === RURAL_THEME_ID && r.bit === 0,
         )!;
-        expect(buyOf(root, 'yard', 0)?.getAttribute('href')).toBe(
-            payLandingUrl(stallPath(copy.FITTINGS_STALL!), beetle.tokenId!),
-        );
+        // The listing's own face on the fittings stall (`?item=`), never
+        // `?pay=`: a decoration is sold as an Agora listing and `?pay=`
+        // resolves against quotes alone, so it landed on "does not quote"
+        // (2026-11-22). Pinned by literal, not by the symbol under test.
+        const href = buyOf(root, 'yard', 0)?.getAttribute('href');
+        expect(href).toBe(`${stallPath(copy.FITTINGS_STALL!)}?item=${beetle.tokenId!.slice(0, 12)}`);
+        expect(href).toBe(itemLandingUrl(stallPath(copy.FITTINGS_STALL!), beetle.tokenId!));
+        expect(href).not.toContain('pay=');
         expect(buyOf(root, 'yard', 0)?.getAttribute('target')).toBe('_blank');
     });
 
@@ -4723,6 +4735,12 @@ describe('a-decoration-is-chosen-where-the-look-is', () => {
          * The address is pinned through the rendered href rather than by
          * reading the constant back: what matters is where a seller is sent,
          * and a typo is only a defect once it reaches an anchor.
+         *
+         * `?item=`, the listing's face, since 2026-11-22: this line pinned
+         * `?pay=` for two months, and on the live fittings stall that link
+         * opened "This link named an item this stall does not quote" for
+         * every decoration, because decorations are sold as listings and
+         * `?pay=` resolves against quotes alone (D-2026-11-22-03).
          */
         const root = sheet({ heldTokens: new Set<string>() });
         const bunting = SHIPPED_ATTACHMENTS.find(
@@ -4734,7 +4752,7 @@ describe('a-decoration-is-chosen-where-the-look-is', () => {
         expect(buy, 'the row that is not held carries its own way to buy').not.toBeNull();
         expect(buy!.textContent).toBe(copy.DECOR_ROW_BUY);
         expect(buy!.getAttribute('href')).toBe(
-            `/s/qpngxvfhtjuvehjm7la7m6xlwrw7230tzsl4d3vj8r?pay=${bunting.tokenId!.slice(0, 12)}`,
+            `/s/qpngxvfhtjuvehjm7la7m6xlwrw7230tzsl4d3vj8r?item=${bunting.tokenId!.slice(0, 12)}`,
         );
         expect(buy!.getAttribute('rel')).toBe('noopener noreferrer');
     });
@@ -4858,11 +4876,13 @@ describe('a-worn-decoration-says-where-it-came-from', () => {
             (r) => r.themeId === RURAL_THEME_ID && r.bit === 0,
         )!;
         expect(links[0]!.textContent).toBe(beetle.label);
-        // Its own row in the shop, by the shipped mechanism for naming one
-        // item — not the shop's front door.
+        // Its own listing in the shop (`?item=`, the listing face) — not the
+        // shop's front door, and not `?pay=`, which resolves against quotes
+        // alone and answered "does not quote" for every decoration.
         expect(links[0]!.getAttribute('href')).toBe(
-            payLandingUrl(stallPath(copy.FITTINGS_STALL!), beetle.tokenId!),
+            `${stallPath(copy.FITTINGS_STALL!)}?item=${beetle.tokenId!.slice(0, 12)}`,
         );
+        expect(links[0]!.getAttribute('href')).not.toContain('pay=');
         expect(links[0]!.getAttribute('target')).toBe('_blank');
         expect(links[0]!.getAttribute('rel')).toBe('noopener noreferrer');
     });

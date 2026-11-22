@@ -176,13 +176,18 @@ const PAY_PARAM_RE = new RegExp(
  * `parseBroadcastParams` and read where `?m=` is read.
  */
 export function parsePayParam(search: string): string | undefined {
+    return prefixParam(search, PAY_PARAM);
+}
+
+/** One parse for both landing params: a bounded lower-case hex prefix, or nothing. */
+function prefixParam(search: string, key: string): string | undefined {
     let params: URLSearchParams;
     try {
         params = new URLSearchParams(search);
     } catch {
         return undefined;
     }
-    const raw = params.get(PAY_PARAM);
+    const raw = params.get(key);
     if (raw === null || raw.length > MAX_PAY_PARAM_CHARS) {
         return undefined;
     }
@@ -202,6 +207,11 @@ export function parsePayParam(search: string): string | undefined {
  * the page that explains it, with the Pay control on it.
  */
 export function payLandingUrl(base: string, tokenId: string): string | undefined {
+    return landingUrl(base, tokenId, PAY_PARAM);
+}
+
+/** One writer for both landing links: the base, the key and `PAY_PARAM_PREFIX` hex. */
+function landingUrl(base: string, tokenId: string, key: string): string | undefined {
     if (typeof base !== 'string' || base === '') {
         return undefined;
     }
@@ -209,7 +219,42 @@ export function payLandingUrl(base: string, tokenId: string): string | undefined
     if (!/^[0-9a-f]{64}$/.test(id)) {
         return undefined;
     }
-    return `${base}?pay=${id.slice(0, PAY_PARAM_PREFIX)}`;
+    return `${base}?${key}=${id.slice(0, PAY_PARAM_PREFIX)}`;
+}
+
+/**
+ * `?item=<hex>` on `/s/<seller>`: which **listing** a link was aimed at
+ * (2026-11-22, D-2026-11-22-03).
+ *
+ * `?pay=` resolves against the seller's quotes alone, and a token sold as an
+ * Agora listing is not a quote: every decoration's "Get one" link pointed at
+ * the fittings stall with `?pay=` and landed on "this stall does not quote".
+ * This names the listing instead, and the page opens that token's listing
+ * face, the way `?pay=` opens a quote's pay sheet.
+ *
+ * The same value as `?pay=`'s, for the same reasons: a prefix of a token id,
+ * lower-case hex, `MIN_PAY_PARAM_CHARS`–`MAX_PAY_PARAM_CHARS`, compared
+ * against listings this page already read and never sent anywhere. One name,
+ * because the close deletes exactly what this parse reads.
+ *
+ * Never Cashtab's token page and never `action=BUY`: that page lists every
+ * maker's offers of the token, and the deep link takes the cheapest of them
+ * (§2), so on a per-seller stall either can sell someone else's tokens.
+ */
+export const ITEM_PARAM = 'item';
+
+/** The listing a link named, or nothing. Pure and no-throw, like `parsePayParam`. */
+export function parseItemParam(search: string): string | undefined {
+    return prefixParam(search, ITEM_PARAM);
+}
+
+/**
+ * A link to this stall's page at one listing: `?item=` and the first
+ * `PAY_PARAM_PREFIX` hex of the token id. The base is handed in, as
+ * `payLandingUrl`'s is.
+ */
+export function itemLandingUrl(base: string, tokenId: string): string | undefined {
+    return landingUrl(base, tokenId, ITEM_PARAM);
 }
 
 /** No accepted value is longer than `lower-third` / `transparent` / `listings`. */

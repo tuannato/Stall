@@ -66,6 +66,7 @@ import {
 import { shortAddress,
     parseSellerParam,
     PAY_PARAM_PREFIX,
+    itemLandingUrl,
     payLandingUrl,
     stallPath,
 } from '../domain/route';
@@ -1838,7 +1839,7 @@ function paintUnresolvable(
         // theirs: a fact about the seller, a retry, and no control that
         // lists a token.
         stall.append(header(copy.NEVER_SPENT_HEADER, copy.FIRST_STALL_SUB, address));
-        appendPayHintNote(body, view);
+        appendLinkNote(body, view);
         const note = el('p', 'mid-p', copy.NEVER_SPENT_VISITOR);
         note.setAttribute('data-role', 'never-spent');
         body.append(note);
@@ -1856,7 +1857,7 @@ function paintUnresolvable(
     // about this page: it is watching (`waiting-address-resolves-on-its-own`).
     // No timing is promised: the wrong wallet, a silent node or a dropped
     // socket each break the promise a "seconds" would make.
-    appendPayHintNote(body, view);
+    appendLinkNote(body, view);
     const card = el('section', 'card beat first-stall');
     card.setAttribute('data-role', 'first-stall');
     card.append(stepsList(copy.FIRST_STALL_STEPS, 0));
@@ -1995,7 +1996,7 @@ function paintStoppedLooking(
     body.append(
         mid(copy.UNRESOLVED_TITLE, [copy.UNRESOLVED_BODY, copy.UNRESOLVED_HINT]),
     );
-    appendPayHintNote(body, view);
+    appendLinkNote(body, view);
     body.append(retryControl(handlers));
     stall.append(body);
     stall.append(stallFooter(identityOf(view), view, handlers));
@@ -2181,7 +2182,7 @@ function paintEmpty(
         ),
     );
     const body = el('main', 'stall-body');
-    const hint = payHintNote(view);
+    const hint = linkNote(view);
     if (hint !== null) {
         body.append(hint);
     }
@@ -2244,7 +2245,7 @@ function paintUnreadable(
             : header(displayName(view), copy.UNREADABLE_SUB, view.address),
     );
     const body = el('main', 'stall-body');
-    appendPayHintNote(body, view);
+    appendLinkNote(body, view);
     const face = facePanel(view, handlers);
     if (face !== null) {
         // One token's face replaces the rail it came from: no tabs, no rows.
@@ -2277,7 +2278,7 @@ function paintUnreachable(
     }
 
     const body = el('main', 'stall-body');
-    appendPayHintNote(body, view);
+    appendLinkNote(body, view);
     const face = facePanel(view, handlers);
     if (face !== null) {
         // One token's face replaces the rail it came from: no tabs, no rows.
@@ -2362,7 +2363,7 @@ function paintOffers(
         ),
     );
     const body = el('main', 'stall-body');
-    const hint = payHintNote(view);
+    const hint = linkNote(view);
     if (hint !== null) {
         body.append(hint);
     }
@@ -3533,14 +3534,44 @@ function scrollSectionIntoView(node: Element | null): void {
 }
 
 /**
- * What a `?pay=` link that opened nothing has to say, under the screen it
- * landed on. Two sentences, and only one of them is about the seller.
+ * What a `?pay=` or `?item=` link that opened nothing has to say, under the
+ * screen it landed on. At most one of the two is ever set: a well-formed
+ * `?pay=` wins and the app does not carry `?item=` beside it.
  */
-function appendPayHintNote(body: HTMLElement, view: StallView): void {
-    const note = payHintNote(view);
+function appendLinkNote(body: HTMLElement, view: StallView): void {
+    const note = linkNote(view);
     if (note !== null) {
         body.append(note);
     }
+}
+
+function linkNote(view: StallView): HTMLElement | null {
+    return payHintNote(view) ?? itemHintNote(view);
+}
+
+/**
+ * An `?item=` link that opened no listing face. Its own sentences and its own
+ * role: the quote rail's note says "does not quote", which is false of a
+ * listing and was what every decoration's buy link printed until 2026-11-22.
+ */
+function itemHintNote(view: StallView): HTMLElement | null {
+    const kind = view.itemHintNote;
+    if (kind === undefined) {
+        return null;
+    }
+    const note = el(
+        'p',
+        'note',
+        kind === 'unknown'
+            ? copy.ITEM_HINT_UNKNOWN
+            : kind === 'withheld'
+              ? copy.ITEM_HINT_WITHHELD
+              : kind === 'several'
+                ? copy.ITEM_HINT_SEVERAL
+                : copy.ITEM_HINT_UNREAD,
+    );
+    note.setAttribute('data-role', 'item-hint-note');
+    return note;
 }
 
 function payHintNote(view: StallView): HTMLElement | null {
@@ -8450,11 +8481,14 @@ function nameSheet(view: StallView, handlers: StallHandlers): HTMLElement {
                 // own page for this token, the same landing link the credit
                 // line on every decorated stall now carries. Not on a row
                 // this stall already holds, and not on one nothing can hold.
+                // `?item=`, which opens the token's LISTING face: a decoration
+                // is sold as an Agora listing, and `?pay=` resolves against
+                // quotes alone, so it printed "does not quote" (2026-11-22).
                 const shop = copy.FITTINGS_STALL;
                 const href =
                     row.tokenId === undefined || shop === undefined || held?.has(row.tokenId) === true
                         ? undefined
-                        : payLandingUrl(stallPath(shop), row.tokenId);
+                        : itemLandingUrl(stallPath(shop), row.tokenId);
                 if (href !== undefined) {
                     const buy = el('a', 'mini dec-buy', copy.DECOR_ROW_BUY);
                     buy.setAttribute('data-role', `decor-buy-${slot}-${row.bit}`);
@@ -11627,10 +11661,12 @@ function stallFooter(
          * a decoration is only ever seen by the person who already owns it.
          *
          * Each name is a link to that row's own page in the fittings stall,
-         * not to the shop's front door: `payLandingUrl` is the shipped
-         * mechanism for naming one item by a prefix of its token id, and it
-         * opens the pay sheet for that item when the shop quotes it. A row
-         * with no token is not a link, because there is nothing to open.
+         * not to the shop's front door: `itemLandingUrl` names one listing by
+         * a prefix of its token id and opens that token's listing face. It
+         * was `payLandingUrl` until 2026-11-22, which resolves against quotes
+         * alone, and a decoration is sold as a listing: every such link
+         * landed on "this stall does not quote". A row with no token is not
+         * a link, because there is nothing to open.
          *
          * A new tab, so a visitor reading a stall does not lose it — and this
          * anchor may hold its destination, unlike the Pay controls: it points
@@ -11645,14 +11681,14 @@ function stallFooter(
                 line.append(copy.WEARING_SEP);
             }
             const shop = copy.FITTINGS_STALL;
-            // `payLandingUrl` answers `undefined` rather than guessing when
+            // `itemLandingUrl` answers `undefined` rather than guessing when
             // the id is not one it can vouch for, and an anchor with no
             // destination is a control that does not do what it says — so a
             // row without a usable link stays the words it always was.
             const href =
                 row.tokenId === undefined || shop === undefined
                     ? undefined
-                    : payLandingUrl(stallPath(shop), row.tokenId);
+                    : itemLandingUrl(stallPath(shop), row.tokenId);
             if (href === undefined) {
                 line.append(row.label);
                 return;

@@ -147,6 +147,14 @@ working accept, and there is no accept.
 
 ## Decided — do not re-argue
 
+- **A link names a listing by `?item=`, as it names a quote by `?pay=`
+  (owner, 2026-11-22, D-2026-11-22-03).** `?item=<token id prefix>` opens
+  that token's listing face on the stall; `?pay=` resolves against quotes
+  alone, so every decoration's "Get one" and Wearing link, which used it,
+  landed on "does not quote" on the fittings stall. Both links use `?item=`.
+  Never Cashtab's token page and never `action=BUY` for this: either can sell
+  another maker's tokens (`CLAUDE.md` §2). A well-formed `?pay=` beside an
+  `?item=` wins. The mechanism is `CLAUDE.md` §3's.
 - **The first-fold rule for nodes below the goods binds at the page passes'
   heights, not below them (owner, 2026-11-21, by recommendation).** It is
   measured where the billboard paints (844 and 900 tall); on a shorter phone a

@@ -1,10 +1,13 @@
 import { encodeCashAddress } from 'ecashaddrjs';
 import { describe, expect, it } from 'vitest';
 import { shortAddress,
+    ITEM_PARAM,
     MAX_PAY_PARAM_CHARS,
     MIN_PAY_PARAM_CHARS,
     PAY_PARAM_PREFIX,
+    itemLandingUrl,
     parseBroadcastParams,
+    parseItemParam,
     parsePayParam,
     parseSellerParam,
     pathNamesStall,
@@ -382,6 +385,64 @@ describe('a-malformed-pay-param-is-ignored', () => {
         );
         expect(parsePayParam(`?pay=${id.slice(0, 8)}`)).toBe(id.slice(0, 8));
         expect(parsePayParam(`?pay=${id.slice(0, 7)}`)).toBeUndefined();
+    });
+});
+
+describe('a-malformed-item-param-is-ignored', () => {
+    /**
+     * `?item=` names a LISTING by a prefix of its token id (D-2026-11-22-03),
+     * on `?pay=`'s own bounds: lower-case hex, eight to sixty-four, or
+     * nothing. Pinned by value beside the derived cases, since a bound that
+     * moved under its own symbol would leave every derived case green.
+     */
+    it('takes a bounded lowercase hex prefix and nothing else', () => {
+        expect(ITEM_PARAM).toBe('item');
+        const id = 'cd'.repeat(32);
+        expect(parseItemParam(`?item=${id.slice(0, 8)}`)).toBe(id.slice(0, 8));
+        expect(parseItemParam(`?item=${id.slice(0, 12)}`)).toBe(id.slice(0, 12));
+        expect(parseItemParam(`?item=${id}`)).toBe(id);
+        expect(parseItemParam(`?m=${'ab'.repeat(32)}&item=${id}`)).toBe(id);
+    });
+
+    it('refuses short, long, uppercase, non-hex and absent, and never reads ?pay=', () => {
+        const id = 'cd'.repeat(32);
+        for (const raw of [
+            id.slice(0, 7),
+            `${id}c`,
+            id.slice(0, 12).toUpperCase(),
+            'zzzzzzzzzzzz',
+            '',
+        ]) {
+            expect(parseItemParam(`?item=${raw}`), raw).toBeUndefined();
+        }
+        expect(parseItemParam('')).toBeUndefined();
+        expect(parseItemParam(`?pay=${id.slice(0, 12)}`)).toBeUndefined();
+        expect(parsePayParam(`?item=${id.slice(0, 12)}`)).toBeUndefined();
+    });
+});
+
+describe('an-item-landing-link-names-a-listing-by-a-prefix', () => {
+    /**
+     * Twelve hex, as every link this app writes (`PAY_PARAM_PREFIX`), and the
+     * base handed in. Pinned by literal: the decoration links' whole defect was
+     * a link that said `pay=` where it had to say `item=`.
+     */
+    it('writes ?item= and twelve hex onto the base it is handed', () => {
+        const id = 'cd'.repeat(32);
+        expect(itemLandingUrl('/s/abc', id)).toBe(`/s/abc?item=${'cd'.repeat(6)}`);
+        expect(itemLandingUrl('https://stall.cash/s/abc', id.toUpperCase())).toBe(
+            `https://stall.cash/s/abc?item=${'cd'.repeat(6)}`,
+        );
+        // What it writes, the parser takes back.
+        expect(parseItemParam(`?item=${id.slice(0, PAY_PARAM_PREFIX)}`)).toBe(
+            id.slice(0, PAY_PARAM_PREFIX),
+        );
+    });
+
+    it('refuses a token id it could not name', () => {
+        expect(itemLandingUrl('/s/abc', 'not-a-token-id')).toBeUndefined();
+        expect(itemLandingUrl('/s/abc', 'cd'.repeat(31))).toBeUndefined();
+        expect(itemLandingUrl('', 'cd'.repeat(32))).toBeUndefined();
     });
 });
 

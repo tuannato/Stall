@@ -4832,6 +4832,85 @@ describe('the-door-and-a-broadcast-drop-the-pay-hint', () => {
     });
 });
 
+describe('the-door-a-broadcast-and-a-window-drop-the-item-hint', () => {
+    /**
+     * `?item=` on `?pay=`'s terms (D-2026-11-22-03): the door is not a stall,
+     * and neither unattended screen mounts a face, so a listing named there
+     * would open nothing and say nothing. The real `loadCurrent`, because the
+     * parameter is read there.
+     */
+    it('carries no item hint on the apex, under a broadcast or on a wall', async () => {
+        const hint = TOKEN.slice(0, 12);
+        window.history.replaceState(null, '', `/?item=${hint}`);
+        const door = document.createElement('div');
+        boot(door);
+        await flush();
+        expect(viewOf(door)?.route.kind).toBe('home');
+        expect(viewOf(door)?.itemHint).toBeUndefined();
+        expect(viewOf(door)?.itemHintNote).toBeUndefined();
+
+        for (const search of [`?view=broadcast&item=${hint}`, `?view=window&item=${hint}`]) {
+            chain.book = { kind: 'offers', offers: [OFFER] };
+            window.history.replaceState(null, '', `${stallPath(PK)}${search}`);
+            const root = document.createElement('div');
+            boot(root);
+            await flush();
+            expect(viewOf(root)?.itemHint, search).toBeUndefined();
+            expect(viewOf(root)?.overlay.kind, search).toBe('idle');
+        }
+    });
+
+    it('carries it on an ordinary stall URL, and opens that listing’s face', async () => {
+        chain.book = { kind: 'offers', offers: [OFFER] };
+        window.history.replaceState(null, '', `${stallPath(PK)}?item=${TOKEN.slice(0, 12)}`);
+        const root = document.createElement('div');
+        boot(root);
+        await flush();
+        expect(viewOf(root)?.itemHint).toBe(TOKEN.slice(0, 12));
+        expect(viewOf(root)?.overlay).toEqual({ kind: 'item', tokenId: TOKEN, rail: 'listings' });
+        expect(root.querySelector('[data-role="item-face"] [data-role="price"]')).not.toBeNull();
+    });
+});
+
+describe('a-pay-hint-wins-over-an-item-hint', () => {
+    /**
+     * A link this app never writes, carrying both. The pay sheet is the money
+     * road and the page cannot ask which was meant, so a well-formed `?pay=`
+     * wins and `?item=` is not carried at all. A malformed `?pay=` is no
+     * `?pay=` — ignored on its own rule — and takes nothing from the `?item=`.
+     */
+    it('carries the pay hint alone when both are well formed', async () => {
+        chain.book = { kind: 'offers', offers: [OFFER] };
+        window.history.replaceState(
+            null,
+            '',
+            `${stallPath(PK)}?item=${TOKEN.slice(0, 12)}&pay=${'cd'.repeat(6)}`,
+        );
+        const root = document.createElement('div');
+        boot(root);
+        await flush();
+        expect(viewOf(root)?.payHint).toBe('cd'.repeat(6));
+        expect(viewOf(root)?.itemHint).toBeUndefined();
+        expect(viewOf(root)?.overlay.kind, 'no listing face behind the pay link').not.toBe('item');
+        expect(root.querySelector('[data-role="item-hint-note"]')).toBeNull();
+    });
+
+    it('carries the item hint beside a pay param it ignores as malformed', async () => {
+        chain.book = { kind: 'offers', offers: [OFFER] };
+        window.history.replaceState(
+            null,
+            '',
+            `${stallPath(PK)}?pay=NOT-HEX&item=${TOKEN.slice(0, 12)}`,
+        );
+        const root = document.createElement('div');
+        boot(root);
+        await flush();
+        expect(viewOf(root)?.payHint).toBeUndefined();
+        expect(viewOf(root)?.itemHint).toBe(TOKEN.slice(0, 12));
+        expect(viewOf(root)?.overlay.kind).toBe('item');
+    });
+});
+
 /*
  * The overlay's other rail: the seller's own quotes, which come from the
  * descriptions walk and not from the book. Everything the listings carousel

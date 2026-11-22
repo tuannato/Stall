@@ -930,6 +930,22 @@ export type StallView = WindowState & {
      */
     payHintScroll?: true;
     /**
+     * The listing an `?item=` link named, as the parameter was written — a
+     * prefix of a token id, resolved against the listings this page read for
+     * this stall and never against the chain. Absent when a well-formed
+     * `?pay=` is beside it: the money road wins.
+     */
+    itemHint?: string;
+    /**
+     * What to say when that link opened no listing face. `unknown` is a
+     * complete read of the book with no such listing — a fact about the
+     * stall; `unread` is a book this page did not read whole (it failed, it
+     * dropped rows, or the route never resolved) — our gap; `withheld` is a
+     * listing this page read and refuses by its own rule; `several` is a
+     * prefix that matches more than one listing.
+     */
+    itemHintNote?: 'unknown' | 'unread' | 'withheld' | 'several';
+    /**
      * tokenId → the seller's own words about that token.
      *
      * Deliberately **not** on `TokenMeta`. §4 allows session memory of a name

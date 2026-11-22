@@ -2,9 +2,11 @@ import { encodeCashAddress } from 'ecashaddrjs';
 import { isWithheldToken } from './domain/withheld';
 import { fromHex, shaRmd160, toHex } from 'ecash-lib';
 import {
+    ITEM_PARAM,
     PAY_PARAM,
     isHomePath,
     parseBroadcastParams,
+    parseItemParam,
     parseWindowParams,
     parsePayParam,
     parseSellerParam,
@@ -160,6 +162,7 @@ import {
     broadcastCards,
     broadcastFigure,
     identityOf,
+    listingsInShopOrder,
     quotedItems,
     unreadChosen,
     renderStall,
@@ -275,10 +278,10 @@ export const BROADCAST_RAIL_REST_MS = 3_000;
 export const BROADCAST_RAIL_LIVE_MS = 5_000;
 
 /**
- * Copy the URL's own parameters onto a view — the stream overlay's, and the
- * item a scanned `?pay=` link named. Used by both `loadCurrent` and
- * `openingFromLocation`: `refresh` paints the latter first, and a first frame
- * without `view.broadcast` is the shop.
+ * Copy the URL's own parameters onto a view — the stream overlay's, the item
+ * a scanned `?pay=` link named, and the listing an `?item=` link named. Used
+ * by both `loadCurrent` and `openingFromLocation`: `refresh` paints the
+ * latter first, and a first frame without `view.broadcast` is the shop.
  */
 function withUrlParams(state: AppState): AppState {
     // The door is not a stall. `view=broadcast` on `/` is dropped here, and so
@@ -300,7 +303,21 @@ function withUrlParams(state: AppState): AppState {
         broadcast === undefined && window === undefined
             ? parsePayParam(location.search)
             : undefined;
-    if (broadcast === undefined && window === undefined && payHint === undefined) {
+    // `?item=` on the same terms, and **`?pay=` wins** when both are well
+    // formed: the pay sheet is the money road and a link this app never
+    // writes cannot be asked which of the two it meant. A malformed `?pay=`
+    // is no `?pay=` (it is ignored either way), so it takes nothing from an
+    // `?item=` beside it.
+    const itemHint =
+        broadcast === undefined && window === undefined && payHint === undefined
+            ? parseItemParam(location.search)
+            : undefined;
+    if (
+        broadcast === undefined &&
+        window === undefined &&
+        payHint === undefined &&
+        itemHint === undefined
+    ) {
         return state;
     }
     return {
@@ -310,6 +327,7 @@ function withUrlParams(state: AppState): AppState {
             ...(broadcast === undefined ? {} : { broadcast }),
             ...(window === undefined ? {} : { window }),
             ...(payHint === undefined ? {} : { payHint }),
+            ...(itemHint === undefined ? {} : { itemHint }),
         },
     };
 }
@@ -837,18 +855,46 @@ export function boot(
      * state must stay null. The path and every other param are kept, so a
      * `?view=` or `?m=` link survives a close.
      */
-    const dropPayParam = (): void => {
+    const dropSearchParams = (names: readonly string[]): void => {
         const url = new URL(window.location.href);
-        if (!url.searchParams.has(PAY_PARAM)) {
+        const present = names.filter((name) => url.searchParams.has(name));
+        if (present.length === 0) {
             return;
         }
-        url.searchParams.delete(PAY_PARAM);
+        for (const name of present) {
+            url.searchParams.delete(name);
+        }
         window.history.replaceState(
             window.history.state,
             '',
             `${url.pathname}${url.search}${url.hash}`,
         );
     };
+    /**
+     * An `?item=` beside the `?pay=` goes with it: that link was answered as
+     * a pay link and its `?item=` never was (`withUrlParams`), and left in
+     * the URL it would open a listing face on the next load the buyer did
+     * not ask for.
+     */
+    const dropPayParam = (): void => {
+        if (new URL(window.location.href).searchParams.has(PAY_PARAM)) {
+            dropSearchParams([PAY_PARAM, ITEM_PARAM]);
+        }
+    };
+    /**
+     * `?item=`'s twin of the above, and for the same reason: once the reader
+     * leaves the listing face the link opened, Back, a tab discard or a
+     * wallet hand-off that re-runs the document must not put it back.
+     */
+    const dropItemParam = (): void => {
+        dropSearchParams([ITEM_PARAM]);
+    };
+    /**
+     * An `?item=` link is answered once per page load, as `?pay=` is: a
+     * Retry is a refresh of the same load and must not reopen a face the
+     * reader closed.
+     */
+    let itemHintUsed = false;
     /**
      * Which rail of the Shop panel is on screen, and the stall that choice
      * belongs to.
@@ -1681,6 +1727,12 @@ export function boot(
                 paint();
             },
             onOpenItem: (tokenId, rail) => {
+                // The face's cross-link to the other rail leaves the face an
+                // `?item=` link may have opened: from here, a reload is not
+                // that link's to answer.
+                if (state.view.overlay.kind === 'item') {
+                    dropItemParam();
+                }
                 state = { ...state, view: { ...state.view, overlay: { kind: 'item', tokenId, rail } } };
                 paint();
             },
@@ -1713,6 +1765,9 @@ export function boot(
                 void refresh();
             },
             onCloseSheet: () => {
+                if (state.view.overlay.kind === 'item') {
+                    dropItemParam();
+                }
                 state = { ...state, view: { ...state.view, overlay: { kind: 'idle' } } };
                 paint();
             },
@@ -3331,6 +3386,72 @@ export function boot(
     };
 
     /**
+     * What an `?item=` link opens, from the state the load answered with —
+     * **once per page load**, like `applyPayHint` (D-2026-11-22-03).
+     *
+     * Resolved against the **listings this page read** for this stall
+     * (`listingsInShopOrder`, the rows the face itself is found in, withheld
+     * tokens already out), never against the chain. Exactly one match opens
+     * that token's listing face; anything else opens nothing and says which
+     * of four things is true. Three differences from `?pay=`, each on
+     * purpose: the book is all this link is resolved against, so the failure
+     * screens answer at once (there are no listings to wait for; the quotes
+     * walk is not this link's); a read that dropped rows is "could not read",
+     * since the row it could not read may be this one; and two matches get
+     * their own sentence rather than "not listing", which would be false.
+     */
+    const applyItemHint = (next: AppState): AppState => {
+        const hint = next.view.itemHint;
+        if (hint === undefined || itemHintUsed) {
+            return next;
+        }
+        itemHintUsed = true;
+        const matches = listingsInShopOrder(next.view).filter((listing) =>
+            listing.tokenId.startsWith(hint),
+        );
+        if (matches.length === 1) {
+            // The face holds nothing typed, but a sheet does: never swap one
+            // out from under whoever opened it (the table `livePaint` reads).
+            if (holdsLivePaint(settled(next.view))) {
+                return next;
+            }
+            return {
+                ...next,
+                view: {
+                    ...next.view,
+                    overlay: { kind: 'item', tokenId: matches[0]!.tokenId, rail: 'listings' },
+                },
+            };
+        }
+        const fetch = next.view.fetch;
+        const book = fetch?.kind === 'offers' ? fetch.offers : [];
+        const withheldHit = book.some(
+            (offer) =>
+                offer.tokenId.startsWith(hint) &&
+                isWithheldToken(offer.tokenId, next.view.tokens.get(offer.tokenId)),
+        );
+        let note: 'unknown' | 'unread' | 'withheld' | 'several';
+        if (matches.length > 1) {
+            note = 'several';
+        } else if (withheldHit) {
+            note = 'withheld';
+        } else if (
+            next.view.route.kind !== 'pubkey' ||
+            fetch === undefined ||
+            !(fetch.kind === 'offers' || fetch.kind === 'empty') ||
+            (fetch.kind === 'offers' && (fetch.dropped ?? 0) > 0)
+        ) {
+            // No pubkey (so no book was asked), a book that failed, or a book
+            // that knows it dropped rows: "not listing" would be our own gap
+            // reported as a fact about the seller (§4).
+            note = 'unread';
+        } else {
+            note = 'unknown';
+        }
+        return { ...next, view: { ...next.view, itemHintNote: note } };
+    };
+
+    /**
      * Which rail a stall opens on, decided **once** — on the first definite
      * fetch for that seller — and sticky from then on.
      *
@@ -3340,7 +3461,10 @@ export function boot(
      * the next message, all under a reader mid-sentence.
      *
      * A scanned `?pay=` link names an item on the quote rail, so it opens
-     * there whether or not it matched. Otherwise the quotes win only when the
+     * there whether or not it matched; an `?item=` link names one on the
+     * listings rail, so it opens there, matched or not — the face's back
+     * control returns to that rail, and a note about a listing is a note
+     * about that side. Otherwise the quotes win only when the
      * shop has nothing to browse and the seller has quoted something: a book
      * that **failed** is not a shop with nothing in it — it is a shop this
      * page could not read, and the screen that says so is the listings'.
@@ -3348,6 +3472,9 @@ export function boot(
     const openingShopTab = (view: StallView): ShopTab => {
         if (view.payHint !== undefined) {
             return 'quotes';
+        }
+        if (view.itemHint !== undefined) {
+            return 'listings';
         }
         return view.fetch?.kind === 'empty' && quotedItems(view).length > 0
             ? 'quotes'
@@ -3360,11 +3487,14 @@ export function boot(
      * hold none of the seller's quotes, and "listings" fixed off it would
      * keep a stall with nothing listed on its empty side for the rest of the
      * visit (the critic's fifth pass, 2026-09-24). Every other answer — a
-     * `?pay=` link, a book with rows, a book that failed — is decided by the
-     * book or the link alone.
+     * `?pay=` or `?item=` link, a book with rows, a book that failed — is
+     * decided by the book or the link alone.
      */
     const opensDecisively = (view: StallView): boolean =>
-        view.payHint !== undefined || view.fetch?.kind !== 'empty' || recordsKnown(view);
+        view.payHint !== undefined ||
+        view.itemHint !== undefined ||
+        view.fetch?.kind !== 'empty' ||
+        recordsKnown(view);
 
     const refresh = async (): Promise<void> => {
         if (stopped) {
@@ -3541,7 +3671,14 @@ export function boot(
         // those arrive after this paint — judging the hint against the state
         // the failure returned would call the seller's own item unknown. The
         // pending apply asks instead, once it has them.
-        state = next.pendingFacts === undefined ? applyPayHint(loaded) : loaded;
+        //
+        // An `?item=` link is answered from the book alone, which this load
+        // has already read (or failed to), so it is answered here on every
+        // screen. Never beside a `?pay=`: `withUrlParams` carries one or the
+        // other.
+        state = applyItemHint(
+            next.pendingFacts === undefined ? applyPayHint(loaded) : loaded,
+        );
         // Only a definite answer is a read. Our own failures are not, and
         // stamping one tells a shop screen it is current because we
         // successfully failed — the live path guards this and said so, and
