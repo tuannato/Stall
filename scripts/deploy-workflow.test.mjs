@@ -362,7 +362,7 @@ const PLANTS = [
         'artifacts',
         inJobEdit('build-production', '      - run: corepack enable && corepack prepare --activate\n', `      - uses: ${DOWNLOAD}\n        with:\n          name: looks\n          path: ${ex('runner.temp')}/looks-artifact\n      - run: corepack enable && corepack prepare --activate\n`),
     ],
-    ['build-production downloading the preview dist', 'artifacts', inJobEdit('build-production', '          path: ' + ex('runner.temp') + '/looks-artifact\n', '          path: ' + ex('runner.temp') + '/looks-artifact\n          run-id: \'1\'\n')],
+    ['build-production downloading the looks artifact from another run', 'artifacts', inJobEdit('build-production', '          path: ' + ex('runner.temp') + '/looks-artifact\n', '          path: ' + ex('runner.temp') + '/looks-artifact\n          run-id: \'1\'\n')],
     ['deploy-production downloading the looks artifact', 'production-carries-the-released-looks', inJobEdit('deploy-production', '          name: dist-production\n', '          name: looks\n')],
     ['an Environment on build-production', 'production-carries-the-released-looks', inJobEdit('build-production', '    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    environment: production\n')],
     ['STALL_LOOKS_DIR in the production deploy step', 'production-carries-the-released-looks', inJobEdit('deploy-production', "          WRANGLER_SEND_METRICS: 'false'\n", "          WRANGLER_SEND_METRICS: 'false'\n          STALL_LOOKS_DIR: dist\n")],

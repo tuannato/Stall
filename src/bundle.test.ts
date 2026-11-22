@@ -624,7 +624,7 @@ describe('each-look-keeps-its-art-budget', () => {
         return { look };
     };
     /**
-     * The public lists with the planted look's id (the fixture's, 0x04) in
+     * The public lists with the planted look's id (the fixture's, 0xfc) in
      * `OVER_TARGET_LOOK_IDS`: what the owner's reviewed diff would give it.
      */
     const listedFacts = async (): Promise<PublicLookFacts> => ({ ...(await publicLookFacts()), overTarget: [0xfc] });

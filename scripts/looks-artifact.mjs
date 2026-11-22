@@ -120,6 +120,9 @@ import {
     PRIVATE_SLUG,
     PRIVATE_SLUG_MAX,
     CANARY_TREE,
+    PACKED_RELEASED_IDS,
+    PREVIEW_LOOK_IDS,
+    TRAVELLING_CANARY_ID,
 } from './private-looks.mjs';
 import { OWN_ART_NAME } from './workshop-css.mjs';
 
@@ -242,6 +245,68 @@ export const PACK_ALLOW_PROGRAM = packAllowProgram({
     previewSlugs: PACKED_SLUGS,
 });
 
+/**
+ * **The pack's check of the index** (step 9a-1, the critic's P2-2): the
+ * road reads `index.json` itself, fail closed, before anything is archived,
+ * so a pin that `pinLineFor` never saw (a hand-edited pin, one written from
+ * an older checkout, a later public commit that narrowed the lists) cannot
+ * carry an index naming a look the lists do not. Written from the constants
+ * like `PACK_ALLOW_PROGRAM`, no JSON parser, mawk-safe (no interval
+ * expressions): every `"slug"` token must read as `"slug": "<a PACKED_SLUGS
+ * name>"` and every `"id"` token as `"id": <a released, preview-listed or
+ * canary id>`, the number of tokens equal to the number matched, and no
+ * `budgetReason` token anywhere. The shell around it refuses a byte outside
+ * printable ASCII and newline, and a backslash. **The canary's id is
+ * embedded apart** (`packIndexProgram`'s `canaryIds`), as part of the
+ * canary gate it stands beside: it goes with `CANARY_TREE` at 9b.
+ */
+export function packIndexProgram({ slugs, ids, canaryIds }) {
+    const slugKeys = slugs.map((name) => {
+        if (!PRIVATE_SLUG.test(name)) throw new Error(`looks-artifact: ${name} is not a slug`);
+        return `  slugs["${name}"] = 1`;
+    });
+    const idKeys = [...ids, ...canaryIds].map((id) => {
+        if (!Number.isInteger(id) || id < 0 || id > 255) throw new Error(`looks-artifact: ${id} is not a look id`);
+        return `  ids["${id}"] = 1`;
+    });
+    return `BEGIN {
+${slugKeys.join('\n')}
+${idKeys.join('\n')}
+}
+{ s = s $0 " " }
+END {
+  bad = 0
+  if (index(s, "budgetReason") > 0) bad++
+  t = s
+  n = gsub(/"slug"/, "&", t)
+  m = 0
+  while (match(t, /"slug"[ ]*:[ ]*"[a-z0-9-]+"/)) {
+    tok = substr(t, RSTART, RLENGTH)
+    t = substr(t, RSTART + RLENGTH)
+    sub(/^"slug"[ ]*:[ ]*"/, "", tok)
+    sub(/"$/, "", tok)
+    if (!(tok in slugs)) bad++
+    m++
+  }
+  if (m != n || n == 0) bad++
+  t = s
+  n = gsub(/"id"/, "&", t)
+  m = 0
+  while (match(t, /"id"[ ]*:[ ]*[0-9]+/)) {
+    tok = substr(t, RSTART, RLENGTH)
+    t = substr(t, RSTART + RLENGTH)
+    sub(/^"id"[ ]*:[ ]*/, "", tok)
+    if (!(tok in ids)) bad++
+    m++
+  }
+  if (m != n || n == 0) bad++
+  print bad + 0
+}`;
+}
+
+/** The index check the pack runs: the constants of `private-looks.mjs`, the canary's id apart. */
+export const PACK_INDEX_PROGRAM = packIndexProgram({ slugs: PACKED_SLUGS, ids: [...PACKED_RELEASED_IDS, ...PREVIEW_LOOK_IDS], canaryIds: [TRAVELLING_CANARY_ID] });
+
 /* The pack names the canary tree in its first check: a value of another shape is refused before it is written into a shell line. */
 if (!/^[0-9a-f]{40}$/.test(CANARY_TREE)) {
     throw new Error('looks-artifact: CANARY_TREE is not 40 lower-case hex, and the pack names it in its first check');
@@ -264,6 +329,21 @@ export const PACK_SCRIPT = `set -euo pipefail
 [ "$(git --no-replace-objects -C looks rev-parse --verify HEAD)" = "$PIN" ] || { echo 'the private checkout is not at the pinned commit' >&2; exit 1; }
 refused="$(git --no-replace-objects -C looks ls-tree -r -t --full-tree "$PIN" | awk -F '\\t' '${PACK_ALLOW_PROGRAM}')"
 [ "$refused" = 0 ] || { echo "$refused entries of the pinned tree are not files this road carries (their names are not printed in a public log)" >&2; exit 1; }
+index="$(git --no-replace-objects -C looks cat-file blob "$PIN:index.json")"
+[ "$(printf '%s' "$index" | LC_ALL=C tr -d '[:print:]\\n' | wc -c | tr -d ' ')" = 0 ] || { echo 'the index holds a byte outside printable ASCII' >&2; exit 1; }
+bs="$(printf '\\134')"
+case "$index" in *"$bs"*) echo 'the index holds a backslash' >&2; exit 1;; esac
+badindex="$(printf '%s\\n' "$index" | awk '${PACK_INDEX_PROGRAM}')"
+[ "$badindex" = 0 ] || { echo 'the index names a look, an id or a field this road does not carry' >&2; exit 1; }
+unnamed=0
+while IFS= read -r file; do
+  case "$file" in */art/*.txt) continue;; */art/*) ;; *) continue;; esac
+  slug="\${file%%/*}"; name="\${file##*/}"
+  sheet="$(git --no-replace-objects -C looks cat-file blob "$PIN:$slug/sheet.css")"
+  re="art/\${name//./[.]}([^a-z0-9.-]|\$)"
+  [[ "$sheet" =~ $re ]] || unnamed=$((unnamed + 1))
+done < <(git --no-replace-objects -C looks ls-tree -r --name-only --full-tree "$PIN")
+[ "$unnamed" = 0 ] || { echo "$unnamed art files are not named by their look's sheet (their names are not printed in a public log)" >&2; exit 1; }
 ${PACKED_TREE_SCRIPT}
 [ "$tree" = "$PINNED_TREE" ] || { echo 'the pinned commit, without its README and log, is not the tree ${LOOKS_PIN_FILE} pins' >&2; exit 1; }
 out="$RUNNER_TEMP/${ARTIFACT_DIR}"

@@ -83,3 +83,8 @@ export declare function gitTopOf(input: { dir: string } & GitOptions): string;
 export declare function readPrivateLooksAt(
     input: { dir: string; commit: string; prefix?: string; facts: PublicLookFacts; fixture?: boolean } & GitOptions,
 ): { files: PrivateFile[]; indexText: string | undefined; problems: string[] };
+
+export declare function cssTargets(css: string): string[];
+export declare function artNamedBy(sheet: string): Set<string>;
+export declare function servedArtProblems(input: { slug: string; art: readonly string[]; sheet?: string; fontsText?: string }): string[];
+export declare const PACKED_RELEASED_IDS: readonly number[];

@@ -272,22 +272,26 @@ describe('theme-table-ids-are-pinned', () => {
     });
 });
 
+const HERE = dirname(fileURLToPath(import.meta.url));
+
 describe('the-fixture-id-is-never-released', () => {
     /**
-     * Step 9a-1: the tracked fixture sits at `0xfc`, reserved and paid like
-     * `0x04`, so every private-look test has a paid subject in public CI
-     * that can never reach production. It is never free, never released and
-     * never a row; pinned by literal value, because the lists are tested
-     * against themselves everywhere else.
+     * Step 9a-1: the tracked fixture sits at its own reserved, paid id and
+     * never reaches production. The id is read from the fixture's own index
+     * (`layout/fixture-private-looks/index.json`), so a fixture moved to a
+     * released id turns this red; pinned beside it by literal value, 0xfc.
      */
-    it('is reserved and paid, and in neither FREE_PRIVATE_LOOK_IDS nor RELEASED_LOOK_IDS', () => {
-        expect(PRIVATE_LOOK_IDS).toContain(0xfc);
-        expect(PAID_LOOK_IDS).toContain(0xfc);
-        expect(FREE_PRIVATE_LOOK_IDS).not.toContain(0xfc);
-        expect(RELEASED_LOOK_IDS).not.toContain(0xfc);
-        expect(OVER_TARGET_LOOK_IDS).not.toContain(0xfc);
-        expect(isShippedThemeId(0xfc)).toBe(false);
-        expect(decodeTheme(0xfc).known).toBe(false);
+    const fixtureId = (JSON.parse(readFileSync(join(HERE, '../../layout/fixture-private-looks/index.json'), 'utf8')) as { looks: { id: number }[] }).looks[0]!.id;
+
+    it('is reserved and paid, and in none of FREE_PRIVATE_LOOK_IDS, RELEASED_LOOK_IDS and OVER_TARGET_LOOK_IDS', () => {
+        expect(fixtureId).toBe(0xfc);
+        expect(PRIVATE_LOOK_IDS).toContain(fixtureId);
+        expect(PAID_LOOK_IDS).toContain(fixtureId);
+        expect(FREE_PRIVATE_LOOK_IDS).not.toContain(fixtureId);
+        expect(RELEASED_LOOK_IDS).not.toContain(fixtureId);
+        expect(OVER_TARGET_LOOK_IDS).not.toContain(fixtureId);
+        expect(isShippedThemeId(fixtureId)).toBe(false);
+        expect(decodeTheme(fixtureId).known).toBe(false);
     });
 });
 

@@ -4182,7 +4182,7 @@ describe('a-private-look-palette-role-is-opaque-by-construction', () => {
     const ROLES = ['--s-bg', '--s-surface', '--s-text', '--s-shade', '--s-muted', '--s-accent', '--s-danger', '--s-accent-2'];
     const OPAQUE = /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/;
     const FIXTURE = 'layout/fixture-private-looks/fixture/look.json';
-    const PLACE = { id: 0x04, sheetClass: 't-fixture-private', file: 'layout/fixture-private-looks/fixture/look.json', mintable: true };
+    const PLACE = { id: 0xfc, sheetClass: 't-fixture-private', file: 'layout/fixture-private-looks/fixture/look.json', mintable: true };
 
     it('builds every role as rgb(r, g, b) from whole-number triples, under the look and under its mood', async () => {
         const { runnerImport } = await import('vite');

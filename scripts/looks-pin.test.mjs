@@ -17,7 +17,7 @@ import {
     pinProblem,
     readLooksPin,
 } from './looks-pin.mjs';
-import { plantCanary, plantLooks, removePlants } from './private-looks-plant.mjs';
+import { atTheCanarysId, plantCanary, plantLooks, removePlants } from './private-looks-plant.mjs';
 import { CANARY_COMMIT, CANARY_TREE, PACKED_SLUGS, publicLookFacts } from './private-looks.mjs';
 
 /**
@@ -143,8 +143,6 @@ const PLANTS = [
     ['empty', ''],
 ];
 
-/** The tracked fixture sits at 0xfc since 9a-1; these plants stand in for a canary tree, so the index names the travelling canary's id, 0x04, and the belt reads only the packed tree. */
-const atTheCanarysId = (path, text) => (path === 'index.json' ? text.replace('"id": 252', '"id": 4') : text);
 
 describe('the-pin-is-read-the-same-way-by-the-shell-and-the-scripts', () => {
     it('accepts the tracked pin, and the shell writes the two hashes the script reads, once', () => {
@@ -321,11 +319,12 @@ describe('the-pin-step-fetches-only-the-canary-commit', () => {
         const looks = plantLooks(atTheCanarysId, {}, { slug: PACKED_SLUGS[0] });
         await assert.rejects(pinLineFor({ dir: looks.dir, env: looks.env, facts, canaryCommit: looks.head() }), (error) => {
             const problems = error.message.split('\n').slice(1);
-            return problems.length === 1 && problems[0].includes('is not CANARY_TREE') && problems[0].includes('the commit is CANARY_COMMIT: the two literals no longer name one canary');
+            // Besides the belt's own two sentences (a non-canary tree at 0x04 admits no id there, 9a-1), the tree problem names the drift.
+            return problems.length === 3 && problems.filter((line) => line.includes('is not CANARY_TREE') && line.includes('the commit is CANARY_COMMIT: the two literals no longer name one canary')).length === 1;
         });
         await assert.rejects(pinLineFor({ dir: looks.dir, env: looks.env, facts }), (error) => {
             const problems = error.message.split('\n').slice(1);
-            return problems.length === 2 && !error.message.includes('the two literals');
+            return problems.length === 4 && !error.message.includes('the two literals');
         }, 'another commit with another tree is refused for both, and is no drift');
     });
 
@@ -585,7 +584,9 @@ describe('the-pin-line-refuses-a-repository-the-build-refuses', () => {
         const looks = plantLooks(atTheCanarysId, {}, { slug: CANARY });
         await assert.rejects(lineOf(looks), (error) => {
             const problems = error.message.split('\n').slice(1);
-            return problems.length === 1 && problems[0].startsWith(`  - its packed tree ${packedTreeOf({ dir: looks.dir, commit: looks.head(), env: looks.env }).slice(0, 12)} is not CANARY_TREE ${CANARY_TREE.slice(0, 12)}, the canary's`);
+            // The tree problem, and the belt's two (a non-canary tree at 0x04 admits no id there): nothing about the slug, the files or the index's shape.
+            const tree = packedTreeOf({ dir: looks.dir, commit: looks.head(), env: looks.env }).slice(0, 12);
+            return problems.length === 3 && problems.some((line) => line.startsWith(`  - its packed tree ${tree} is not CANARY_TREE ${CANARY_TREE.slice(0, 12)}, the canary's`)) && problems.filter((line) => /an id in neither|no admitted index entry names/.test(line)).length === 2;
         });
     });
 

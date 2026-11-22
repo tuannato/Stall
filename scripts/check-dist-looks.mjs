@@ -66,7 +66,7 @@ import { LOOK_FONTS_FILE, lookFontNotices } from './look-faces.mjs';
 import { selectionFromEnv } from './looks-selection.mjs';
 import { noticedLicence } from './notices-lib.mjs';
 import { OG_CARD_PATH, ogCardPath, ogCardProblems } from './og-card.mjs';
-import { LOOK_COPYRIGHT_LINE, PRIVATE_FACE_LICENCE, PRIVATE_FILE_MODE, gitBlobAt, gitTextAt, publicLookFacts } from './private-looks.mjs';
+import { LOOK_COPYRIGHT_LINE, PRIVATE_FACE_LICENCE, PRIVATE_FILE_MODE, artNamedBy, cssTargets, gitBlobAt, gitTextAt, publicLookFacts } from './private-looks.mjs';
 import { sanitizeSvg } from './svg-allow.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -121,29 +121,8 @@ export function harnessPageCss(files) {
     return out;
 }
 
-/** Every file a stylesheet's text names: each `url()` target, and each quoted `image-set()` entry. */
-export function cssTargets(css) {
-    const out = [];
-    for (const m of css.matchAll(/url\(\s*(['"]?)([^'")\s]+)\1\s*\)/g)) {
-        out.push(m[2]);
-    }
-    for (const m of css.matchAll(/image-set\(([^;{}]*)\)/g)) {
-        for (const q of m[1].matchAll(/(['"])([^'"]+)\1/g)) {
-            out.push(q[2]);
-        }
-    }
-    return out;
-}
-
-/** The art names a source sheet reaches, `./art/<name>` or `art/<name>`, by `url()` or `image-set()`. */
-export function artNamedBy(sheet) {
-    return new Set(
-        cssTargets(sheet).flatMap((target) => {
-            const m = /^(?:\.\/)?art\/([a-z0-9-]+\.(?:svg|woff2))$/.exec(target);
-            return m === null ? [] : [m[1]];
-        }),
-    );
-}
+// `cssTargets` and `artNamedBy` live in `private-looks.mjs` (9a-1: the pin's served-art check needs them on the unwrap's road); re-exported here.
+export { artNamedBy, cssTargets };
 
 /**
  * Every problem `files` (a built `dist`, path → bytes) has against what its

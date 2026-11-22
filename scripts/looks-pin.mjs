@@ -48,9 +48,9 @@
  * kept by v2): since 8a the private files are read from git at a commit and
  * the selection is explicit, so a harness run over an unpinned commit
  * measures exactly the commit it names — what is left to prevent is a
- * verdict cited for the wrong pair. `pinnedPair` answers, for a preview
- * selection (a production build reads no private repository until step 9,
- * V1), whether a run measured **the pinned pair** — and nothing more: the
+ * verdict cited for the wrong pair. `pinnedPair` answers, for a selection
+ * of a private repository (preview or, since 9a-1, production: both read
+ * this pin), whether a run measured **the pinned pair** — and nothing more: the
  * pin as this repository's HEAD holds it (and the file on the disk the
  * same), the selection's commit the pin's, the pin's tree that commit's
  * packed tree, and this repository's tree clean. Whether the private commit
@@ -80,6 +80,8 @@ import {
     PACKED_SLUGS,
     PREVIEW_LOOK_IDS,
     TRAVELLING_CANARY_ID,
+    gitTextAt,
+    servedArtProblems,
     TREE_PREFIX,
     gitCommitOf,
     gitTopOf,
@@ -278,8 +280,9 @@ export function packedTreeOf({ dir, commit, prefix, git, env }) {
  * every refusal as a sentence. The artifact `looks.tar` is uploaded before
  * any job reads the index, so this runs at pin time (`pinLineFor`), before
  * the pack. An entry is admitted when its id is in `released` or `preview`
- * (`RELEASED_LOOK_IDS`, `PREVIEW_LOOK_IDS`) — or, while `released` is empty,
- * it is the travelling canary's (`canaryId`, which 9b retires with its gate).
+ * (`RELEASED_LOOK_IDS`, `PREVIEW_LOOK_IDS`) — or it is the travelling
+ * canary's (`canaryId`), which is admitted only when `tree` (the pin's packed
+ * tree) is `CANARY_TREE`, so the clause goes with that literal at 9b.
  * Refused: an entry whose id is none of those; an entry whose slug is not in
  * `packedSlugs` (`PACKED_SLUGS`); a look directory in `packedSlugs` that no
  * admitted entry names, and any other look directory; and an entry carrying
@@ -288,9 +291,10 @@ export function packedTreeOf({ dir, commit, prefix, git, env }) {
  * §13, a stated latent limit). `includedEntries` is untouched: a local
  * preview build and the harness still carry every look a selection names.
  */
-export function beltProblems({ entries, dirs, released, preview = PREVIEW_LOOK_IDS, packedSlugs = PACKED_SLUGS, canaryId = TRAVELLING_CANARY_ID }) {
+export function beltProblems({ entries, dirs, released, tree, preview = PREVIEW_LOOK_IDS, packedSlugs = PACKED_SLUGS, canaryId = TRAVELLING_CANARY_ID }) {
     const hex = (id) => `0x${id.toString(16).padStart(2, '0')}`;
-    const admittedIds = new Set([...released, ...preview, ...(released.length === 0 ? [canaryId] : [])]);
+    // The canary's id is admitted only for the canary's own packed tree: deleting CANARY_TREE at 9b deletes this clause with it.
+    const admittedIds = new Set([...released, ...preview, ...(tree !== undefined && tree === CANARY_TREE ? [canaryId] : [])]);
     const problems = [];
     const named = new Set();
     for (const entry of entries) {
@@ -356,7 +360,20 @@ export async function pinLineFor({ dir, commit, facts, canaryCommit = CANARY_COM
     const problems = [...repo.problems];
     const dirs = [...new Set(repo.files.filter((file) => file.path.includes('/')).map((file) => file.path.slice(0, file.path.indexOf('/'))))].sort();
     const index = repo.indexText === undefined ? undefined : parsePrivateIndex(repo.indexText).index;
-    problems.push(...beltProblems({ entries: index?.looks ?? [], dirs, released: known.released }));
+    const tree = packedTreeOf({ dir, commit: at, git, env });
+    problems.push(...beltProblems({ entries: index?.looks ?? [], dirs, released: known.released, tree }));
+    // Every art file a packed look carries is one its look serves (9a-1, the critic's P2-1).
+    for (const slug of dirs.filter((name) => PACKED_SLUGS.includes(name))) {
+        const art = repo.files.filter((file) => file.path.startsWith(`${slug}/art/`)).map((file) => file.path.slice(slug.length + 5));
+        const text = (path) => {
+            try {
+                return gitTextAt({ dir, commit: at, path, git, env });
+            } catch {
+                return undefined;
+            }
+        };
+        problems.push(...servedArtProblems({ slug, art, sheet: text(`${slug}/sheet.css`), fontsText: text(`${slug}/fonts.json`) }));
+    }
     if (index !== undefined && index.looks.length === 0) {
         problems.push('the index names no look: a pin names a commit that carries one');
     }
@@ -364,7 +381,6 @@ export async function pinLineFor({ dir, commit, facts, canaryCommit = CANARY_COM
         // After the belt, so a draft beside a released look is refused by its own sentence, not only by the road's tripwire.
         throw new Error(`private looks at ${at}: ${road}${problems.length > 0 ? `\n  - ${problems.join('\n  - ')}` : ''}`);
     }
-    const tree = packedTreeOf({ dir, commit: at, git, env });
     if (at !== canaryCommit) {
         problems.push(
             `it is not CANARY_COMMIT ${canaryCommit.slice(0, 12)}, the canary's commit: until a release a preview fetches that commit and no other (the pin step refuses every other before the private checkout)`,

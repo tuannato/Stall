@@ -135,6 +135,7 @@ export const PUBLIC_CHECK_TESTS = Object.freeze({
         'the-canary-is-public-bytes',
         'the-preview-road-carries-only-the-canary-tree',
         'a-pin-carries-only-released-or-listed-looks',
+        'a-pin-carries-no-file-its-look-does-not-serve',
     ]),
 });
 

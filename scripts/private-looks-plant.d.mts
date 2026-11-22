@@ -53,3 +53,6 @@ export declare const PLANTED_FACE_LICENCE: 'LICENSE-OFL-plant-serif.txt';
 export declare function plantedFaceBytes(family?: string): Buffer;
 /** A planted look serving one synthetic face; `licence` the OFL text beside it, or `null` for none. */
 export declare function plantFace(options?: { readonly licence?: string | null; readonly family?: string }): PlantedLooks;
+
+/** An `edit` for `plantLooks` that puts the fixture's index at the travelling canary's id, 0x04. */
+export declare const atTheCanarysId: (path: string, text: string) => string;

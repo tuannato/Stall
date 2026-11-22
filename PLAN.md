@@ -154,12 +154,20 @@ working accept, and there is no accept.
   never released; `0x04` stays reserved and paid. The canary splits: the
   travelling canary keeps `CANARY_TREE`, `CANARY_COMMIT` and the gate at
   `0x04`; a test canary (the recipe indexed at `0xfc`, `TEST_CANARY_TREE`)
-  serves the face, content and served-faces guards. `pinLineFor` refuses an
-  index entry whose id is in neither `RELEASED_LOOK_IDS` nor
-  `PREVIEW_LOOK_IDS` (`scripts/`, frozen, empty), a look directory no
-  admitted entry names, an entry whose slug `PACKED_SLUGS` (renamed from
-  `PREVIEW_SLUGS`) does not name, and a pinned `budgetReason`. Production
-  runs the same `public-checks` and `looks` jobs as a preview and carries
+  serves the face, content and served-faces guards. **What the road refuses
+  and what only `--write` refuses** (the 9a-1 critic's P2-1 to P2-3):
+  `PACK_SCRIPT` itself refuses, on every dispatch, an index whose `"slug"`
+  is not in `PACKED_SLUGS`, whose `"id"` is not a released, preview-listed or
+  (while the canary gate stands) the canary's id, that holds a `budgetReason`
+  or a byte outside printable ASCII or a backslash, and any non-licence art
+  file its look's `sheet.css` does not name. `pinLineFor`, run by `node
+  scripts/looks-pin.mjs --write` on the owner's machine, refuses all that and
+  also a look directory no admitted entry names, a face `fonts.json` does not
+  name, a licence `fonts.json` does not name, and the canary's id on any tree
+  but `CANARY_TREE` (so that clause goes with the literal at 9b); a pin not
+  written by `--write` against the dispatched commit's lists is unchecked
+  beyond the pack's. `PREVIEW_LOOK_IDS` is in `scripts/`, frozen and empty;
+  `PACKED_SLUGS` is renamed from `PREVIEW_SLUGS`.   runs the same `public-checks` and `looks` jobs as a preview and carries
   exactly the released looks, so before a release its `dist` is the public
   build: **an expired read token now stops production too**, and a rollback
   to a deploy from before the release paints its looks' stalls in the
@@ -1148,6 +1156,12 @@ money path this app can have, because nothing on it is derived.
 
 ## Open — ask before assuming
 
+- **A contrast box that flips (9a-1 critic, P3-1).**
+  `contrast|mobile|pay-xec|2|0|11|p.fine` (Neo, phone, the pay code's lede,
+  an honest-display role) reads 6.7996 in 20 of 21 kept dumps and 8.0694 in
+  the acf894d run alone: nondeterminism, optimistic in the outlier's
+  direction, unexplained and not read as a failure; a future run that moves
+  it is this, until someone finds the cause.
 - **Decoration motion and the probe's reads of it (generic, from the 8i3
   reviews).** (1) Decoration clocks restart on every repaint, so a slow drift,
   a crawling mover or a rain jump begins again; keeping the clocks across

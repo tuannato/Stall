@@ -158,7 +158,7 @@ export const PRIVATE_SLUG_MAX = 32;
  * a look by id and class), and both readers read this module synchronously
  * — the unwrap's road runs before anything is installed, with no type
  * stripping asked for. It lifts only with step 9's release commit:
- * `a-preview-carries-only-the-preview-slugs-until-a-release`
+ * `the-packed-slugs-are-the-canary-until-a-release`
  * (`scripts/looks-artifact.test.mjs`) fails the day `RELEASED_LOOK_IDS`
  * names an id, and `pinLineFor` refuses every pin then
  * (`previewRoadProblem`), so the release commit decides the preview road.
@@ -796,3 +796,73 @@ export function readPrivateLooksAt({ dir, commit, prefix, facts, fixture = false
     const indexText = index === undefined ? undefined : gitTextAt({ dir, commit, prefix, path: PRIVATE_INDEX, git, env });
     return { files, indexText, problems: [...twice, ...privateLooksProblems({ files, indexText, facts, fixture })] };
 }
+
+/** Every file a stylesheet's text names: each `url()` target, and each quoted `image-set()` entry. */
+export function cssTargets(css) {
+    const out = [];
+    for (const m of css.matchAll(/url\(\s*(['"]?)([^'")\s]+)\1\s*\)/g)) {
+        out.push(m[2]);
+    }
+    for (const m of css.matchAll(/image-set\(([^;{}]*)\)/g)) {
+        for (const q of m[1].matchAll(/(['"])([^'"]+)\1/g)) {
+            out.push(q[2]);
+        }
+    }
+    return out;
+}
+
+/** The art names a source sheet reaches, `./art/<name>` or `art/<name>`, by `url()` or `image-set()`. */
+export function artNamedBy(sheet) {
+    return new Set(
+        cssTargets(sheet).flatMap((target) => {
+            const m = /^(?:\.\/)?art\/([a-z0-9-]+\.(?:svg|woff2))$/.exec(target);
+            return m === null ? [] : [m[1]];
+        }),
+    );
+}
+
+/**
+ * **Every art file of a look is one its look serves** (step 9a-1; the
+ * critic's P2-1): the problems of `art` (the file names under a look's
+ * `art/`) against `sheet` (its `sheet.css` text) and `fontsText` (its
+ * `fonts.json`, or undefined). An SVG must be named by the sheet; a face
+ * (`.woff2`) by the sheet **and** by `fonts.json`; a licence (`.txt`) by
+ * `fonts.json`'s `licence`. Fail closed: a `fonts.json` that is not JSON of
+ * the expected shape names nothing. Pure; `pinLineFor` reads the files from
+ * git, and the pack runs its own shell twin of the sheet half
+ * (`PACK_SCRIPT`).
+ */
+export function servedArtProblems({ slug, art, sheet, fontsText }) {
+    const named = artNamedBy(sheet ?? '');
+    const faces = new Set();
+    const licences = new Set();
+    try {
+        for (const font of JSON.parse(fontsText ?? '{}').fonts ?? []) {
+            for (const file of Object.keys(font.files ?? {})) faces.add(file);
+            if (typeof font.licence === 'string') licences.add(font.licence);
+        }
+    } catch {
+        // Names nothing: every face and licence below is then refused.
+    }
+    const problems = [];
+    for (const name of art) {
+        if (name.endsWith('.txt')) {
+            if (!licences.has(name)) problems.push(`${slug}/art/${name}: a licence fonts.json does not name`);
+        } else if (name.endsWith('.woff2')) {
+            if (!named.has(name) || !faces.has(name)) problems.push(`${slug}/art/${name}: a face its sheet and its fonts.json do not both name`);
+        } else if (!named.has(name)) {
+            problems.push(`${slug}/art/${name}: a file its sheet does not name — a look's art is what it serves, and an unnamed file would travel in every dispatch's artifact`);
+        }
+    }
+    return problems;
+}
+
+/**
+ * **The released ids the pack's index check embeds** — a mirror of
+ * `RELEASED_LOOK_IDS` (`src/domain/theme.ts`), here because the pack's
+ * module closure is plain `.mjs` and runs before anything is installed.
+ * `the-pack-index-ids-are-the-public-lists` holds it equal to the theme
+ * table's list, so the release commit that names an id there goes red here
+ * until this is changed with it. Frozen, empty.
+ */
+export const PACKED_RELEASED_IDS = Object.freeze([]);

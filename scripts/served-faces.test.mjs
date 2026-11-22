@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { themeVarValues } from './look-flash.mjs';
 import { declaredFaces, declaredStallFaces } from './probe-faces.mjs';
-import { PLANTED_CLASS, beforeReduce, canaryFiles, plantLooks, plantTestCanary, removePlants, syntheticWoff2 } from './private-looks-plant.mjs';
+import { PLANTED_CLASS, beforeReduce, canaryFiles, plantCanary, plantLooks, plantTestCanary, removePlants, syntheticWoff2 } from './private-looks-plant.mjs';
 import { CANARY_TREE, TEST_CANARY_TREE } from './private-looks.mjs';
 import { PINNED_RANGELESS_FACES, PINNED_STACKS, ownFaceSet, privateFacesLine, rangeProblems, rootStackOf, scriptReport, servedFamilies, sheetParts, stackMatchesPin, stackReport } from './private-faces.mjs';
 import { guardSheets, privateRows, servedSheets } from './served-sheets.mjs';
@@ -819,6 +819,25 @@ describe('a-private-stack-falls-to-a-served-face-for-what-its-faces-lack', () =>
         for (const rule of [".t-canary .stall-tagline::after { content: '\\25c6'; }", ".t-canary .stall-headings > h1 + div::after { content: '\\25c6'; }"]) {
             assert.equal(printingContent(beforeReduce(row.css, rule)).length, 1, rule);
         }
+    });
+
+    /*
+     * Step 9a-1 (the critic's P3-7): the pins of the travelling canary's tree
+     * (`CANARY_TREE`, which a preview's selected `pnpm test` reads) have a
+     * public-CI subject: the canary at 0x04 from public bytes, read through
+     * `stackReport` and `scriptReport` as a selected run reads it.
+     */
+    it('excuses the travelling canary (the recipe at 0x04, CANARY_TREE) by its own pins, in public CI', async () => {
+        const repo = plantCanary();
+        const row = privateRows(await servedSheets({ env: repo.selection, fixture: true, gitEnv: repo.env })).find((r) => r.lookClass === 't-canary');
+        assert.ok(row !== undefined, 'the travelling canary is read');
+        assert.equal(row.look.packedTree, CANARY_TREE);
+        const stack = stackReport({ path: row.path, css: row.css, art: row.look.art, rootStack: rootStackOf(row.look.look, theme), printed, pinned: PINNED, served, cls: 't-canary', tree: row.look.packedTree });
+        assert.deepEqual(stack.problems, []);
+        assert.equal(stack.excused.length, 1);
+        const face = scriptReport({ path: row.path, read: ownFaceSet({ css: row.css, art: row.look.art }), fontsText: row.look.fontsText, cls: row.lookClass, tree: row.look.packedTree });
+        assert.deepEqual(face.problems, []);
+        assert.equal(face.excused.length, 1);
     });
 
     it('binds the pin to the canary\'s packed tree and to font-family: the canary\'s names over other bytes, or the stack in another property, are walked', async () => {
