@@ -12,6 +12,7 @@ import {
     STUDIO_CARD_SHARE,
     WINDOW_LEDE,
     HANDOFF_FINE_PRINT,
+    HOME_DECK_CAP,
     HANDOFF_MAY_PRESELECT,
     HANDOFF_PRICE_IS_NOT_THE_ROW,
     PAY_NOTE_DIRECT,
@@ -234,5 +235,70 @@ describe('the-guide-figures-are-small-renders-captioned-as-examples', () => {
         for (const caption of captions) {
             expect(caption).toMatch(/example/i);
         }
+    });
+});
+
+describe('no-copy-promises-a-look-is-free-for-ever', () => {
+    /**
+     * Step 9a-2 (STEP-9-PLAN §6 and §13). The look copy never promises a look
+     * is free, for ever, always or new: no badge, no announcement, no
+     * condition a later release could break. Scoped to the look copy alone —
+     * `HOME_DECK_CAP`, the guide's Looks & decorations chapter and the
+     * README's looks bullet — and to whole words, case-blind, so "freedom" or
+     * "newspaper" is no hit. The copy itself is not changed here: "Three
+     * looks" becomes "Four looks" in 9b.
+     */
+    const WORDS = /\b(?:free|for\s+ever|forever|always|new)\b/gi;
+
+    /** Every banned word in `text`, tags stripped and whitespace folded. */
+    const promises = (text: string): string[] =>
+        [...flat(text.replace(/<[^>]*>/g, ' ')).matchAll(WORDS)].map((match) => match[0].toLowerCase());
+
+    const guideLooks = (html: string): string => {
+        const start = html.indexOf('<section class="chapter" id="looks">');
+        expect(start, 'the guide has a Looks chapter').toBeGreaterThan(-1);
+        return html.slice(start, html.indexOf('</section>', start));
+    };
+    const readmeLooks = (md: string): string => {
+        const start = md.search(/^- \*\*(?:Three|Four) looks\*\*/m);
+        expect(start, 'the README has a looks bullet').toBeGreaterThan(-1);
+        const rest = md.slice(start);
+        const end = rest.search(/\n(?:\n|- )/);
+        return end < 0 ? rest : rest.slice(0, end);
+    };
+
+    it('holds on the look copy as it stands', () => {
+        const scoped: Array<[string, string]> = [
+            ['HOME_DECK_CAP', HOME_DECK_CAP],
+            ['/guide, Looks & decorations', guideLooks(read('public', 'guide.html'))],
+            ['README, the looks bullet', readmeLooks(read('README.md'))],
+        ];
+        for (const [where, text] of scoped) {
+            expect(text.length, `${where} was found`).toBeGreaterThan(40);
+            expect(promises(text), where).toEqual([]);
+        }
+    });
+
+    it('reads whole words, case-blind, and goes red on a plant', () => {
+        for (const planted of [
+            'Four looks, free to wear.',
+            'FREE for every stall',
+            'It will stay that way for ever.',
+            'Forever yours',
+            'Always on the rack',
+            'A New look has landed',
+        ]) {
+            expect(promises(planted), planted).not.toEqual([]);
+        }
+        for (const clean of ['Freedom of choice', 'a newspaper', 'forevermore', 'alwaysafe', 'renewal']) {
+            expect(promises(clean), clean).toEqual([]);
+        }
+        // A plant in the guide chapter and in the README bullet is found by the scoping.
+        const html = read('public', 'guide.html').replace('Three looks ship', 'Three looks ship, free for ever,');
+        expect(promises(guideLooks(html))).toEqual(['free', 'for ever']);
+        const md = read('README.md').replace('- **Three looks**,', '- **Three looks**, always new,');
+        expect(promises(readmeLooks(md))).toEqual(['always', 'new']);
+        // And the scope stops at the chapter: a word elsewhere in the guide is not this rule's.
+        expect(promises(guideLooks(read('public', 'guide.html').replace('<h2>Share &amp; print</h2>', '<h2>Share, always</h2>')))).toEqual([]);
     });
 });

@@ -17,6 +17,7 @@
  * legibility screen the app's own decoder uses, imported from the one module
  * that owns it.
  */
+import { cardPathFor } from '../../src/domain/ogCard';
 import { isLegibleText } from '../../src/domain/text';
 import { p2pkhHashFromCashaddr } from './resolve';
 
@@ -99,16 +100,12 @@ export type UnfurlText = {
  * and rasterising text at the edge is the wasm this origin evicted — so the
  * image carries the *look* while the title carries the name, which every
  * platform renders in text anyway. An id we ship no card for gets Modern,
- * mirroring `decodeTheme`'s fallback.
+ * mirroring `decodeTheme`'s fallback. The table is `cardPathFor`
+ * (`src/domain/ogCard.ts`): a private look's own card only for an id both
+ * free and released, none today.
  */
 export function ogImageFor(themeId: number): string {
-    if (themeId === 0x02) {
-        return '/og/stall-neo.png';
-    }
-    if (themeId === 0x03) {
-        return '/og/stall-rural.png';
-    }
-    return '/og/stall-modern.png';
+    return cardPathFor(themeId);
 }
 
 /**

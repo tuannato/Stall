@@ -29,7 +29,8 @@ import {
     type WeightBuckets,
 } from '../scripts/weight-buckets.mjs';
 import { attachmentsForTheme } from './domain/attachments';
-import { OVER_TARGET_LOOK_IDS, PRIVATE_LOOK_IDS, SHIPPED_THEMES, decodeTheme } from './domain/theme';
+import { OVER_TARGET_LOOK_IDS, PRIVATE_LOOK_IDS, RELEASED_LOOK_IDS, SHIPPED_THEMES, decodeTheme } from './domain/theme';
+import { cardPathFor } from './domain/ogCard';
 
 /** This checkout's root. */
 const ROOT = join(import.meta.dirname, '..');
@@ -1175,17 +1176,34 @@ describe('each-private-look-card-has-a-ceiling', () => {
         expect(OG_CARD_MAX_BYTES, 'the owner\'s ~250 KB').toBe(250_000);
     });
 
-    it('the-edge-never-names-a-look-card: ogImageFor and embedImagePath answer Modern\'s card for every reserved id, and no edge file names og/look-', () => {
+    it('the-edge-names-a-look-card-only-for-a-free-released-id: the live lists map nothing, planted lists map exactly free and released, and the edge and the embed read one table', () => {
+        // Today both lists are as shipped: no id maps to its own card.
         for (const id of PRIVATE_LOOK_IDS) {
             expect(ogImageFor(id), `ogImageFor(${id})`).toBe('/og/stall-modern.png');
             expect(embedImagePath(id), `embedImagePath(${id})`).toBe('/og/stall-modern.png');
         }
+        expect(RELEASED_LOOK_IDS, 'nothing is released in 9a-2').toEqual([]);
+        // Planted lists: only free AND released maps; each half alone fails closed.
+        const planted = { free: [0x04, 0x05], released: [0x04, 0xfc] };
+        expect(cardPathFor(0x04, planted), 'free and released').toBe('/og/look-04.png');
+        expect(cardPathFor(0x05, planted), 'free, not released').toBe('/og/stall-modern.png');
+        expect(cardPathFor(0xfc, planted), 'released, not free (paid)').toBe('/og/stall-modern.png');
+        expect(cardPathFor(0x7f, planted), 'neither').toBe('/og/stall-modern.png');
+        expect(cardPathFor(0x02, { free: [0x02], released: [0x02] }), 'a shipped id keeps its still').toBe('/og/stall-neo.png');
+        expect(cardPathFor(0x03, planted)).toBe('/og/stall-rural.png');
+        expect(cardPathFor(0x01, { free: [0x01], released: [0x01] }), 'a shipped id is never a look card').toBe('/og/stall-modern.png');
+        // The path is the one the build emits the card at.
+        expect(cardPathFor(0x04, planted).slice(1), 'the table and the build agree on the path').toBe(ogCardPath(0x04));
+        expect(cardPathFor(0xab, { free: [0xab], released: [0xab] }).slice(1)).toBe(ogCardPath(0xab));
+        // Nothing hand-writes a look card path outside the table, and the edge reads the table.
         const sources = [...walk(join(__dirname, '..', 'functions')), join(__dirname, 'ui', 'render.ts'), join(__dirname, 'domain', 'theme.ts'), join(__dirname, 'domain', 'embed.ts')];
         for (const file of sources.filter((path) => /\.(ts|mjs|js)$/.test(path) && !/\.test\./.test(path))) {
             const text = readFileSync(file, 'utf8');
-            expect(text, `${file} names og/look-: step 9 makes that change on purpose, and decides the card's weight bucket then (the embed sheet will fetch it; on demand has 8,614 bytes of room)`).not.toMatch(/og\/look-/);
-            expect(text, `${file} imports the card's path helper`).not.toMatch(/og-card/);
+            expect(text, `${file} names og/look-: only src/domain/ogCard.ts does`).not.toMatch(/og\/look-/);
+            expect(text, `${file} imports the build's card path helper`).not.toMatch(/og-card/);
         }
+        expect(readFileSync(join(__dirname, '..', 'functions', 'lib', 'unfurl.ts'), 'utf8'), 'the edge reads the one table').toMatch(/cardPathFor\(/);
+        expect(readFileSync(join(__dirname, 'domain', 'embed.ts'), 'utf8'), 'the embed reads the one table').toMatch(/cardPathFor\(/);
     });
 
     it('an-og-card-carries-pixels-and-nothing-else', async () => {

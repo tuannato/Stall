@@ -15,6 +15,7 @@ import {
     PRIVATE_LOOKS_MODULE,
     RESOLVED_MODULE,
     SELECTION_ENV,
+    cardIdsOf,
     crossSheetProblems,
     includedEntries,
     jsString,
@@ -989,6 +990,14 @@ describe('a-build-with-no-released-look-is-the-public-build', () => {
             assert.throws(() => check(base, { excluded: [{ cls: 't-other', slug: 'other', art: [], named: new Set() }] }), /other has no id/);
             const noCard = check(base, { included: [{ ...look, og: undefined }] });
             assert.ok(noCard.some((p) => /fixture: og\/look-fc\.png is in the dist, and the look holds no og\.png/.test(p)), 'a card for a look with none');
+            // The card table (9a-2): a carried look it names (free and released) with no og.png would 404 on a permanent URL.
+            const named = check(new Map([...base].filter(([path]) => path !== at)), { included: [{ ...look, og: undefined }], cardIds: [252] });
+            assert.ok(named.some((p) => /the card table names og\/look-fc\.png for this look \(free and released\), and the look holds no og\.png/.test(p)), named.join('\n'));
+            assert.deepEqual(check(base, { cardIds: [252] }), [], 'a look the table names, with its card, is green');
+            assert.deepEqual(check(base, { cardIds: [5] }), [], 'an id the table names that this build does not carry asks nothing');
+            assert.deepEqual(cardIdsOf({ reserved: [4, 252], paid: [4, 252], released: [4, 252] }), [], 'paid is never a card');
+            assert.deepEqual(cardIdsOf({ reserved: [4, 252], paid: [252], released: [4] }), [4], 'free and released');
+            assert.deepEqual(cardIdsOf({ reserved: [4, 252], paid: [252], released: [] }), [], 'free, not released');
             // The ceiling and the size, on the built file as well as at the read.
             const fat = Buffer.concat([FIXTURE_OG, Buffer.alloc(OG_CARD_MAX_BYTES)]);
             const heavy = check(new Map(base).set(at, fat), { included: [{ ...look, og: fat }] });

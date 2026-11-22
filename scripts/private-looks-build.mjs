@@ -490,6 +490,16 @@ export function stampCarriedSheets(bundle, entries) {
 }
 
 /**
+ * The ids the card table maps to their own card: free and released
+ * (`src/domain/ogCard.ts`, `cardPathFor`). Free is reserved and not paid,
+ * the way the theme table states it. A fact set without `free` derives it.
+ */
+export function cardIdsOf(facts) {
+    const free = facts.free ?? facts.reserved.filter((id) => !facts.paid.includes(id));
+    return free.filter((id) => facts.released.includes(id));
+}
+
+/**
  * The dist check, under a build's own selection: `checkDist`'s core
  * (`check-dist-looks.mjs`) over the index at the selection's commit,
  * filtered by the target and the public lists as the build filtered it.
@@ -509,6 +519,7 @@ export function checkSelectedDist({ dir, selection, root, facts, git, env, harne
         included: looks.filter((look) => carried.has(look.slug)),
         excluded: looks.filter((look) => !carried.has(look.slug)),
         harnessClasses,
+        cardIds: cardIdsOf(facts),
     });
 }
 

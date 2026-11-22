@@ -46,14 +46,18 @@
  *   a carried look whose repository holds `og.png` has exactly one
  *   `og/look-<id>.png` in `dist`, byte for byte the card git holds, a PNG of
  *   the card's size and under its ceiling (`scripts/og-card.mjs`), and no
- *   other file holds those bytes; a carried look with none has no such file;
+ *   other file holds those bytes; a carried look with none has no such file
+ *   (and is not one the card table names: free and released);
  *   and no `og/look-*.png` stands for a look the build does not carry.
  *
  * No selection: the build carried no private look, and `dist` may hold no
  * look sheet but the shipped ones. Run by the build itself whenever it
  * selected anything and wrote to the disk (`privateLooksPlugin`'s
  * `closeBundle`), and by hand with the selection the build had. Not checked
- * yet, stated: nothing names a card yet (the edge still answers Modern's). Pure core
+ * yet, stated: nothing names a card until a look is free and released (the
+ * edge answers Modern's for every other id). **A carried look the card table
+ * names** (`cardIds`: free and released, `src/domain/ogCard.ts`) must hold an
+ * `og.png`, or its permanent card URL would 404. Pure core
  * (`distLooksProblems`) over a map of files, so the test plants on it; the
  * CLI reads the disk and git. Test: `the-dist-holds-what-the-index-names`
  * (`scripts/private-looks-build.test.mjs`).
@@ -159,7 +163,7 @@ export { artNamedBy, cssTargets };
  * dist is the stray it always was. Test:
  * `the-dist-check-knows-a-harness-builds-own-looks`.
  */
-export function distLooksProblems({ files, shippedClasses, included, excluded, harnessClasses = [] }) {
+export function distLooksProblems({ files, shippedClasses, included, excluded, harnessClasses = [], cardIds = [] }) {
     const problems = [];
     const entry = entryCss(files);
     // A harness build's own pages link their own entry CSS (8e2): never a
@@ -275,6 +279,12 @@ export function distLooksProblems({ files, shippedClasses, included, excluded, h
     for (const look of included) {
         const at = ogCardPath(look.id);
         if (look.og === undefined) {
+            // The card table (`src/domain/ogCard.ts`) names this path for a
+            // free, released id; a look the table names and the build
+            // carries with no card would 404 on every unfurl and embed.
+            if (cardIds.includes(look.id)) {
+                problems.push(`${look.slug}: the card table names ${at} for this look (free and released), and the look holds no og.png`);
+            }
             if (files.has(at)) {
                 problems.push(`${look.slug}: ${at} is in the dist, and the look holds no og.png`);
             }
