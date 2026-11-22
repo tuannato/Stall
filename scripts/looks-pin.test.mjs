@@ -17,8 +17,8 @@ import {
     pinProblem,
     readLooksPin,
 } from './looks-pin.mjs';
-import { plantCanary, plantLooks, removePlants } from './private-looks-plant.mjs';
-import { CANARY_COMMIT, CANARY_TREE, PREVIEW_SLUGS, publicLookFacts } from './private-looks.mjs';
+import { atTheCanarysId, plantCanary, plantLooks, removePlants } from './private-looks-plant.mjs';
+import { CANARY_COMMIT, CANARY_TREE, PACKED_SLUGS, publicLookFacts } from './private-looks.mjs';
 
 /**
  * The pin (`scripts/looks-pin.mjs`, step 8c1): `deploy/looks.commit` is read
@@ -142,6 +142,7 @@ const PLANTS = [
     ['not hex', `${C.slice(0, -1)}g ${T}\n`],
     ['empty', ''],
 ];
+
 
 describe('the-pin-is-read-the-same-way-by-the-shell-and-the-scripts', () => {
     it('accepts the tracked pin, and the shell writes the two hashes the script reads, once', () => {
@@ -315,14 +316,15 @@ describe('the-pin-step-fetches-only-the-canary-commit', () => {
     });
 
     it('requires both literals at once: the canary’s commit with another tree is said to be the two literals drifting apart', async () => {
-        const looks = plantLooks(undefined, {}, { slug: PREVIEW_SLUGS[0] });
+        const looks = plantLooks(atTheCanarysId, {}, { slug: PACKED_SLUGS[0] });
         await assert.rejects(pinLineFor({ dir: looks.dir, env: looks.env, facts, canaryCommit: looks.head() }), (error) => {
             const problems = error.message.split('\n').slice(1);
-            return problems.length === 1 && problems[0].includes('is not CANARY_TREE') && problems[0].includes('the commit is CANARY_COMMIT: the two literals no longer name one canary');
+            // Besides the belt's own two sentences (a non-canary tree at 0x04 admits no id there, 9a-1), the tree problem names the drift.
+            return problems.length === 3 && problems.filter((line) => line.includes('is not CANARY_TREE') && line.includes('the commit is CANARY_COMMIT: the two literals no longer name one canary')).length === 1;
         });
         await assert.rejects(pinLineFor({ dir: looks.dir, env: looks.env, facts }), (error) => {
             const problems = error.message.split('\n').slice(1);
-            return problems.length === 2 && !error.message.includes('the two literals');
+            return problems.length === 4 && !error.message.includes('the two literals');
         }, 'another commit with another tree is refused for both, and is no drift');
     });
 
@@ -515,7 +517,7 @@ describe('the-pin-line-refuses-a-repository-the-build-refuses', () => {
     let CANARY;
     before(async () => {
         facts = await publicLookFacts();
-        CANARY = PREVIEW_SLUGS[0];
+        CANARY = PACKED_SLUGS[0];
     });
     // A planted canary's commit is its own, never `CANARY_COMMIT`: each pin is asked as were that commit the canary's, so what these plants prove is the rest (the commit gate is `the-pin-step-fetches-only-the-canary-commit`'s).
     const lineOf = async (looks, commit, released) =>
@@ -542,7 +544,7 @@ describe('the-pin-line-refuses-a-repository-the-build-refuses', () => {
             ['an index naming no look', (path, text) => (path === 'index.json' ? '{ "schema": 1, "looks": [] }\n' : text), (dir) => rmSync(join(dir, CANARY), { recursive: true }), undefined, /the index names no look/],
             ['a look without its sheet', undefined, (dir) => rmSync(join(dir, CANARY, 'sheet.css')), undefined, /canary\/sheet\.css: the index names the look and the file is not there/],
             // (c′): the 8c2 critic's road (i), an unsold look's directory beside the canary, unindexed.
-            ['an unindexed look beside the canary', undefined, undefined, { 'ink-wash/look.json': '{}\n', 'ink-wash/sheet.css': '.t-ink-wash {}\n' }, /ink-wash\/: a look directory PREVIEW_SLUGS does not name/],
+            ['an unindexed look beside the canary', undefined, undefined, { 'ink-wash/look.json': '{}\n', 'ink-wash/sheet.css': '.t-ink-wash {}\n' }, /ink-wash\/: a look directory PACKED_SLUGS does not name/],
         ];
         for (const [name, edit, remove, add, why] of plants) {
             const looks = canary(edit ?? ((_path, text) => text), add ?? {});
@@ -562,12 +564,12 @@ describe('the-pin-line-refuses-a-repository-the-build-refuses', () => {
      * time; and once a release names an id no pin is written until step 9
      * rewrites the rule.
      */
-    it('refuses a look indexed under a slug PREVIEW_SLUGS does not name, and every pin once a release names an id', async () => {
+    it('refuses a look indexed under a slug PACKED_SLUGS does not name, and every pin once a release names an id', async () => {
         for (const slug of ['ink-wash', CANARY.slice(0, -1), CANARY.slice(1), `${CANARY}-x`, `x${CANARY}`]) {
-            await assert.rejects(lineOf(plantLooks(undefined, {}, { slug })), (error) => error.message.includes(`the index names ${slug}, which PREVIEW_SLUGS does not`) && error.message.includes(`${slug}/: a look directory PREVIEW_SLUGS does not name`), slug);
+            await assert.rejects(lineOf(plantLooks(undefined, {}, { slug })), (error) => error.message.includes(`the index names ${slug}, which PACKED_SLUGS does not`) && error.message.includes(`${slug}/: a look directory PACKED_SLUGS does not name`), slug);
         }
         const upper = plantLooks(undefined, {}, { slug: `${CANARY[0].toUpperCase()}${CANARY.slice(1)}` });
-        await assert.rejects(lineOf(upper), /Canary\/: a look directory PREVIEW_SLUGS does not name/);
+        await assert.rejects(lineOf(upper), /Canary\/: a look directory PACKED_SLUGS does not name/);
         await assert.rejects(lineOf(canary(), undefined, [0x04]), /a release carries a private look: step 9 rewrites the preview road and this rule/);
         assert.equal(pinProblem(await lineOf(canary())), undefined, 'the canary itself is pinned');
     });
@@ -579,10 +581,12 @@ describe('the-pin-line-refuses-a-repository-the-build-refuses', () => {
      * canary until then — is refused for its tree, and for nothing else.
      */
     it('refuses a commit the build and the slug belt admit, for its packed tree alone', async () => {
-        const looks = plantLooks(undefined, {}, { slug: CANARY });
+        const looks = plantLooks(atTheCanarysId, {}, { slug: CANARY });
         await assert.rejects(lineOf(looks), (error) => {
             const problems = error.message.split('\n').slice(1);
-            return problems.length === 1 && problems[0].startsWith(`  - its packed tree ${packedTreeOf({ dir: looks.dir, commit: looks.head(), env: looks.env }).slice(0, 12)} is not CANARY_TREE ${CANARY_TREE.slice(0, 12)}, the canary's`);
+            // The tree problem, and the belt's two (a non-canary tree at 0x04 admits no id there): nothing about the slug, the files or the index's shape.
+            const tree = packedTreeOf({ dir: looks.dir, commit: looks.head(), env: looks.env }).slice(0, 12);
+            return problems.length === 3 && problems.some((line) => line.startsWith(`  - its packed tree ${tree} is not CANARY_TREE ${CANARY_TREE.slice(0, 12)}, the canary's`)) && problems.filter((line) => /an id in neither|no admitted index entry names/.test(line)).length === 2;
         });
     });
 

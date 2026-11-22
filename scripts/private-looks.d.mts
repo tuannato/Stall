@@ -36,9 +36,13 @@ export declare const PRIVATE_INDEX_OPTIONAL_FIELDS: readonly string[];
 export declare const BUDGET_REASON_MAX: number;
 export declare const PRIVATE_SLUG: RegExp;
 export declare const PRIVATE_SLUG_MAX: number;
-export declare const PREVIEW_SLUGS: readonly string[];
+export declare const PACKED_SLUGS: readonly string[];
+export declare const PACKED_CLASSES: readonly string[];
+export declare const PREVIEW_LOOK_IDS: readonly number[];
+export declare const TRAVELLING_CANARY_ID: 4;
 /** The canary's packed tree: the one tree the preview road carries before any release (40 lower-case hex). */
 export declare const CANARY_TREE: string;
+export declare const TEST_CANARY_TREE: string;
 /** The canary's commit: the one commit the preview road fetches before any release (40 lower-case hex). */
 export declare const CANARY_COMMIT: string;
 /** A private look's seal by its class: its art file's name and the SHA-256 of its served bytes (64 lower-case hex). */
@@ -80,3 +84,8 @@ export declare function gitTopOf(input: { dir: string } & GitOptions): string;
 export declare function readPrivateLooksAt(
     input: { dir: string; commit: string; prefix?: string; facts: PublicLookFacts; fixture?: boolean } & GitOptions,
 ): { files: PrivateFile[]; indexText: string | undefined; problems: string[] };
+
+export declare function cssTargets(css: string): string[];
+export declare function artNamedBy(sheet: string): Set<string>;
+export declare function servedArtProblems(input: { slug: string; art: readonly string[]; sheet?: string; fontsText?: string }): string[];
+export declare const PACKED_RELEASED_IDS: readonly number[];

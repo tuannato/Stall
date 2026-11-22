@@ -1,7 +1,7 @@
 /*
  * The tracked fixture of a private look (`layout/fixture-private-looks/`,
  * step 8): a whole private look repository in miniature — an index naming
- * one look at the reserved, paid id 0x04, and that look's `look.json`, this
+ * one look at the reserved, paid id 0xfc, and that look's `look.json`, this
  * sheet and its art — so every check of a private look runs in public CI
  * over a subject, never over nothing (`scripts/private-looks.test.mjs`).
  *

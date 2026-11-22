@@ -514,7 +514,7 @@ describe('a-carried-look-past-its-art-budget-fails-the-build', () => {
     /** The public lists with the planted look's id over the target: the owner's OK, as a public diff would give it. */
     let listed;
     before(() => {
-        listed = { ...facts, overTarget: [0x04] };
+        listed = { ...facts, overTarget: [0xfc] };
     });
     const readListed = (repo) =>
         readSelectedLooks({ root: ROOT, selection: { target: 'preview', dir: repo.dir }, facts: listed, validateLook, vars, env: repo.env });
@@ -587,7 +587,7 @@ describe('a-private-row-class-is-its-looks-own', () => {
      */
     let twoIds;
     before(() => {
-        twoIds = { ...facts, reserved: [4, 5], paid: [4, 5] };
+        twoIds = { ...facts, reserved: [0xfc, 5], paid: [0xfc, 5] };
     });
     function plantTwo(secondTrim) {
         const repo = plantRepo((path, text) =>
@@ -704,7 +704,7 @@ describe('a-deploy-build-names-every-face-it-serves', () => {
                 .split('\n')
                 .map((line) => /^(\d{6}) \w+ [0-9a-f]+\t(.*)$/.exec(line))
                 .map((m) => ({ path: m[2], mode: m[1] })),
-            { id: 4, slug: 'fixture', cls: PLANTED_CLASS },
+            { id: 252, slug: 'fixture', cls: PLANTED_CLASS },
         );
         assert.equal(look.fonts.length, 1, 'the dist check reads the face');
         const problems = distLooksProblems({ files, shippedClasses: facts.shippedClasses, included: [look], excluded: [] });
@@ -932,7 +932,7 @@ describe('a-build-with-no-released-look-is-the-public-build', () => {
             const look = {
                 cls: 't-fixture-private',
                 slug: 'fixture',
-                id: 4,
+                id: 252,
                 og: FIXTURE_OG,
                 art: fixtureArt(),
                 named: new Set(fixtureArt().map((file) => file.name)),
@@ -961,17 +961,17 @@ describe('a-build-with-no-released-look-is-the-public-build', () => {
          */
         it('an-og-card-is-where-it-belongs-and-nowhere-else', () => {
             const base = distFiles(previewDist);
-            const at = ogCardPath(4);
-            assert.equal(at, 'og/look-04.png');
+            const at = ogCardPath(252);
+            assert.equal(at, 'og/look-fc.png');
             assert.ok(base.get(at)?.equals(FIXTURE_OG), 'a preview build of the fixture emits its card, byte for byte');
             assert.ok(![...distFiles(publicDist).keys()].some((path) => path.startsWith('og/look-')), 'the public build emits no look card');
-            const look = { cls: 't-fixture-private', slug: 'fixture', id: 4, og: FIXTURE_OG, art: fixtureArt(), named: new Set(fixtureArt().map((file) => file.name)) };
+            const look = { cls: 't-fixture-private', slug: 'fixture', id: 252, og: FIXTURE_OG, art: fixtureArt(), named: new Set(fixtureArt().map((file) => file.name)) };
             const check = (files, over = {}) => distLooksProblems({ files, shippedClasses: facts.shippedClasses, included: [look], excluded: [], ...over });
             assert.deepEqual(check(base), []);
             const without = new Map(base);
             without.delete(at);
-            assert.ok(check(without).some((p) => /its og card og\/look-04\.png is not in the dist/.test(p)), 'missing');
-            const doubled = new Map(base).set('og/look-04-copy.png', FIXTURE_OG).set('assets/card.png', FIXTURE_OG);
+            assert.ok(check(without).some((p) => /its og card og\/look-fc\.png is not in the dist/.test(p)), 'missing');
+            const doubled = new Map(base).set('og/look-fc-copy.png', FIXTURE_OG).set('assets/card.png', FIXTURE_OG);
             assert.ok(check(doubled).some((p) => /assets\/card\.png holds its og card again/.test(p)), 'doubled');
             const flipped = Buffer.from(FIXTURE_OG);
             flipped[flipped.length - 20] ^= 1;
@@ -988,7 +988,7 @@ describe('a-build-with-no-released-look-is-the-public-build', () => {
             // A look with no id is refused outright, not skipped.
             assert.throws(() => check(base, { excluded: [{ cls: 't-other', slug: 'other', art: [], named: new Set() }] }), /other has no id/);
             const noCard = check(base, { included: [{ ...look, og: undefined }] });
-            assert.ok(noCard.some((p) => /fixture: og\/look-04\.png is in the dist, and the look holds no og\.png/.test(p)), 'a card for a look with none');
+            assert.ok(noCard.some((p) => /fixture: og\/look-fc\.png is in the dist, and the look holds no og\.png/.test(p)), 'a card for a look with none');
             // The ceiling and the size, on the built file as well as at the read.
             const fat = Buffer.concat([FIXTURE_OG, Buffer.alloc(OG_CARD_MAX_BYTES)]);
             const heavy = check(new Map(base).set(at, fat), { included: [{ ...look, og: fat }] });
@@ -1018,7 +1018,7 @@ describe('a-build-with-no-released-look-is-the-public-build', () => {
             const look = {
                 cls: 't-fixture-private',
                 slug: 'fixture',
-                id: 4,
+                id: 252,
                 og: FIXTURE_OG,
                 art: fixtureArt(),
                 named: new Set(fixtureArt().map((file) => file.name)),
@@ -1067,7 +1067,7 @@ describe('a-build-with-no-released-look-is-the-public-build', () => {
                 ([path, bytes]) => path.endsWith('.css') && lookSheetNames(bytes.toString('utf8')).includes('t-fixture-private'),
             );
             const ground = Buffer.from(sanitizeSvg(readFileSync(join(ROOT, FIXTURE_LOOKS_DIR, 'fixture/art/ground.svg'), 'utf8')).svg);
-            const look = { cls: 't-fixture-private', slug: 'fixture', id: 4, og: FIXTURE_OG, art: [{ name: 'ground.svg', bytes: ground }], named: new Set(['ground.svg']) };
+            const look = { cls: 't-fixture-private', slug: 'fixture', id: 252, og: FIXTURE_OG, art: [{ name: 'ground.svg', bytes: ground }], named: new Set(['ground.svg']) };
             const check = (files, over = {}) => distLooksProblems({ files, shippedClasses: shipped, included: [look], excluded: [], ...over });
             const decor = [...base.keys()].find((path) => /^assets\/rain-near-.*\.svg$/.test(path));
             assert.ok(decor !== undefined, 'a shipped decoration is in the build to stray to');
@@ -1254,7 +1254,11 @@ describe('a-build-with-no-released-look-is-the-public-build', () => {
                 // The looks the selection carries, from its own index — not read off the sheets.
                 const { index } = selectedIndex({ root: ROOT, selection: runSelection, facts });
                 const classes = includedEntries(index, runSelection.target, facts).map((entry) => entry.cls);
-                assert.ok(classes.length > 0, `the selection (${JSON.stringify(runSelection)}) carries no look at ${runSelection.target}`);
+                // Step 9a-1: a production selection carries exactly the released looks, and before a release that is none — then the build is the public build, and no sheet is carried. A preview names its looks, and a selection that carries none at preview is a mistake.
+                assert.ok(
+                    classes.length > 0 || (runSelection.target === 'production' && facts.released.length === 0),
+                    `the selection (${JSON.stringify(runSelection)}) carries no look at ${runSelection.target}`,
+                );
                 const sheets = carriedSheets(dir);
                 assert.deepEqual(sheets.flatMap(([, bytes]) => lookSheetNames(bytes.toString('utf8'))).sort(), [...classes].sort());
                 for (const [path, bytes] of sheets) {
@@ -1273,7 +1277,7 @@ describe('a-build-with-no-released-look-is-the-public-build', () => {
         it('the-dist-check-holds-the-copyright-line', () => {
             const base = distFiles(previewDist);
             const [[sheetPath, sheetBytes]] = carriedSheets(previewDist);
-            const look = { cls: 't-fixture-private', slug: 'fixture', id: 4, og: FIXTURE_OG, art: [], named: new Set() };
+            const look = { cls: 't-fixture-private', slug: 'fixture', id: 252, og: FIXTURE_OG, art: [], named: new Set() };
             // Art held aside: what this case reads is the line alone.
             const check = (files) =>
                 distLooksProblems({ files, shippedClasses: facts.shippedClasses, included: [look], excluded: [] }).filter((p) => /copyright line/.test(p));

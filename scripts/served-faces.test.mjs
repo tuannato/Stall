@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { themeVarValues } from './look-flash.mjs';
 import { declaredFaces, declaredStallFaces } from './probe-faces.mjs';
-import { PLANTED_CLASS, beforeReduce, canaryFiles, plantCanary, plantLooks, removePlants, syntheticWoff2 } from './private-looks-plant.mjs';
-import { CANARY_TREE } from './private-looks.mjs';
+import { PLANTED_CLASS, beforeReduce, canaryFiles, plantCanary, plantLooks, plantTestCanary, removePlants, syntheticWoff2 } from './private-looks-plant.mjs';
+import { CANARY_TREE, TEST_CANARY_TREE } from './private-looks.mjs';
 import { PINNED_RANGELESS_FACES, PINNED_STACKS, ownFaceSet, privateFacesLine, rangeProblems, rootStackOf, scriptReport, servedFamilies, sheetParts, stackMatchesPin, stackReport } from './private-faces.mjs';
 import { guardSheets, privateRows, servedSheets } from './served-sheets.mjs';
 import {
@@ -414,7 +414,7 @@ let canaryRead;
 /** The canary from public bytes (`plantCanary`: a JetBrains Mono face on its tagline), read once through the merged list. */
 function canaryRow() {
     canaryRead ??= (async () => {
-        const repo = plantCanary();
+        const repo = plantTestCanary();
         const rows = privateRows(await servedSheets({ env: repo.selection, fixture: true, gitEnv: repo.env }));
         const row = rows.find((r) => r.lookClass === 't-canary');
         assert.ok(row !== undefined, 'the canary is read');
@@ -613,7 +613,7 @@ describe('a-private-face-range-never-takes-one-letter-of-another-script', () => 
     });
 
     it('re-cuts the canary\'s own face with a range that takes р: the packed tree moves, the pin goes with it, the letter is refused', async () => {
-        const repo = plantCanary((path, text) => {
+        const repo = plantTestCanary((path, text) => {
             if (path !== 'canary/sheet.css') return text;
             const ranged = text.replace("format('woff2');\n", "format('woff2');\n    unicode-range: U+20-7E, U+440;\n");
             assert.notEqual(ranged, text, 'the canary face CSS has the line the plant edits');
@@ -622,7 +622,7 @@ describe('a-private-face-range-never-takes-one-letter-of-another-script', () => 
         const rows = privateRows(await servedSheets({ env: repo.selection, fixture: true, gitEnv: repo.env }));
         const row = rows.find((r) => r.lookClass === 't-canary');
         assert.ok(row !== undefined, 'the re-cut canary is read');
-        assert.notEqual(row.look.packedTree, CANARY_TREE, 'another packed tree');
+        assert.notEqual(row.look.packedTree, TEST_CANARY_TREE, 'another packed tree');
         const result = scriptReport({ path: row.path, read: ownFaceSet({ css: row.css, art: row.look.art }), fontsText: row.look.fontsText, cls: row.lookClass, tree: row.look.packedTree });
         assert.equal(result.problems.length, 1, result.problems.join('\n'));
         assert.match(result.problems[0], /art\/jetbrains-mono-latin\.woff2.* unicode-range names U\+0440 р, letters of another script than its Latin subset's Latin/);
@@ -693,15 +693,15 @@ describe('a-private-face-range-never-takes-one-letter-of-another-script', () => 
 
     it('excuses the canary\'s rangeless face by name and holds the pin live: bound to the class, the packed tree, the family and the file', async () => {
         const row = await canaryRow();
-        assert.equal(row.look.packedTree, CANARY_TREE);
+        assert.equal(row.look.packedTree, TEST_CANARY_TREE);
         const read = ownFaceSet({ css: row.css, art: row.look.art });
         const args = { path: row.path, read, fontsText: row.look.fontsText, cls: row.lookClass, tree: row.look.packedTree };
         const pinned = scriptReport(args);
         assert.deepEqual(pinned.problems, []);
         assert.equal(pinned.excused.length, 1);
         assert.equal(pinned.excused[0].face.family, 't-canary-mono');
-        assert.equal(PINNED_RANGELESS_FACES.length, 1);
-        assert.equal(PINNED_RANGELESS_FACES[0].tree, CANARY_TREE);
+        // One pin per canary tree: the travelling canary's, which a preview's selected run reads, and the test canary's, planted here.
+        assert.deepEqual(PINNED_RANGELESS_FACES.map((pin) => pin.tree), [CANARY_TREE, TEST_CANARY_TREE]);
         // Without the pin the face is refused as any rangeless face is.
         assert.match(scriptReport({ ...args, pins: [] }).problems.join('\n'), /art\/jetbrains-mono-latin\.woff2 \("t-canary-mono"\): unicode-range is not declared, so the face is asked for every character/);
         // The same sheet under another packed tree, or another class, is another look: walked, and no pin said to be dead.
@@ -712,7 +712,8 @@ describe('a-private-face-range-never-takes-one-letter-of-another-script', () => 
             assert.deepEqual(walked.excused, []);
         }
         // A pin is for one family and one file: a pin that names others excuses nothing, and is said to match nothing.
-        for (const pin of [{ ...PINNED_RANGELESS_FACES[0], family: 't-canary-sans' }, { ...PINNED_RANGELESS_FACES[0], file: 'art/other.woff2' }]) {
+        const rangelessPin = PINNED_RANGELESS_FACES.find((pin) => pin.tree === TEST_CANARY_TREE);
+        for (const pin of [{ ...rangelessPin, family: 't-canary-sans' }, { ...rangelessPin, file: 'art/other.woff2' }]) {
             const dead = scriptReport({ ...args, pins: [pin] });
             assert.ok(dead.problems.some((p) => /unicode-range is not declared/.test(p)), dead.problems.join('\n'));
             assert.ok(dead.problems.some((p) => /the pin for .* matches no face of this sheet that fonts\.json names a subset for/.test(p)), dead.problems.join('\n'));
@@ -790,9 +791,9 @@ describe('a-private-stack-falls-to-a-served-face-for-what-its-faces-lack', () =>
         // The pins are pinned by value, the canary's packed tree among them: a second is a public diff of this test.
         assert.deepEqual(
             PINNED_STACKS.map((pin) => [pin.cls, pin.tree, pin.prop, pin.selector, pin.stack]),
-            [['t-canary', CANARY_TREE, 'font-family', '.t-canary .stall-tagline', 't-canary-mono']],
+            [CANARY_TREE, TEST_CANARY_TREE].map((tree) => ['t-canary', tree, 'font-family', '.t-canary .stall-tagline', 't-canary-mono']),
         );
-        assert.equal(row.look.packedTree, CANARY_TREE, 'the canary from public bytes is the canary\'s packed tree');
+        assert.equal(row.look.packedTree, TEST_CANARY_TREE, 'the canary from public bytes is the canary\'s packed tree');
         for (const pin of PINNED_STACKS) assert.ok(pin.why.length > 40 && Object.isFrozen(pin), pin.selector);
         const pinned = stackReport(input);
         assert.deepEqual(pinned.problems, []);
@@ -802,7 +803,7 @@ describe('a-private-stack-falls-to-a-served-face-for-what-its-faces-lack', () =>
         assert.equal(pinned.failures.length, 1);
         // The tripwire: without the pin the pinned stack fails, for both reasons, and a pin that matches no failing stack is a failure of this test.
         const bare = stackReport({ ...input, pins: [] });
-        for (const pin of PINNED_STACKS) assert.ok(bare.failures.some((f) => stackMatchesPin(pin, { cls: 't-canary', tree: row.look.packedTree }, f)), `the pin for ${pin.selector} excuses no failing stack`);
+        for (const pin of PINNED_STACKS.filter((pin) => pin.tree === TEST_CANARY_TREE)) assert.ok(bare.failures.some((f) => stackMatchesPin(pin, { cls: 't-canary', tree: row.look.packedTree }, f)), `the pin for ${pin.selector} excuses no failing stack`);
         assert.equal(bare.problems.length, 1, bare.problems.join('\n'));
         assert.ok(bare.gaps[0].structure, 'it names no served family');
         assert.ok(gapCps(bare).has(0x2248) && gapCps(bare).has(0x20bd), 'and leaves ≈ and ₽ to the machine');
@@ -810,7 +811,7 @@ describe('a-private-stack-falls-to-a-served-face-for-what-its-faces-lack', () =>
         assert.equal(stackReport({ ...input, cls: 't-other' }).problems.length, 1);
         const untreed = stackReport({ ...input, tree: undefined });
         assert.equal(untreed.problems.length, 1);
-        assert.match(untreed.problems[0], /the pin for this rule excuses it only in the canary's packed tree 1a92f4fc0ed2, and this look's is not given/);
+        assert.match(untreed.problems[0], /the pin for this rule excuses it only in the canary's packed tree (1a92f4fc0ed2|02dc14f8ca2d), and this look's is not given/);
         // What the pin excuses is everything the face lacks on whatever its line paints (the re-review's R-3): today the seller's
         // words alone, because the canary's sheet prints no text of its own — read over the whole sheet, since a selector that
         // never names the tagline reaches its pseudo-elements (the critic's E1–E5). A canary that prints some fails here.
@@ -820,17 +821,36 @@ describe('a-private-stack-falls-to-a-served-face-for-what-its-faces-lack', () =>
         }
     });
 
+    /*
+     * Step 9a-1 (the critic's P3-7): the pins of the travelling canary's tree
+     * (`CANARY_TREE`, which a preview's selected `pnpm test` reads) have a
+     * public-CI subject: the canary at 0x04 from public bytes, read through
+     * `stackReport` and `scriptReport` as a selected run reads it.
+     */
+    it('excuses the travelling canary (the recipe at 0x04, CANARY_TREE) by its own pins, in public CI', async () => {
+        const repo = plantCanary();
+        const row = privateRows(await servedSheets({ env: repo.selection, fixture: true, gitEnv: repo.env })).find((r) => r.lookClass === 't-canary');
+        assert.ok(row !== undefined, 'the travelling canary is read');
+        assert.equal(row.look.packedTree, CANARY_TREE);
+        const stack = stackReport({ path: row.path, css: row.css, art: row.look.art, rootStack: rootStackOf(row.look.look, theme), printed, pinned: PINNED, served, cls: 't-canary', tree: row.look.packedTree });
+        assert.deepEqual(stack.problems, []);
+        assert.equal(stack.excused.length, 1);
+        const face = scriptReport({ path: row.path, read: ownFaceSet({ css: row.css, art: row.look.art }), fontsText: row.look.fontsText, cls: row.lookClass, tree: row.look.packedTree });
+        assert.deepEqual(face.problems, []);
+        assert.equal(face.excused.length, 1);
+    });
+
     it('binds the pin to the canary\'s packed tree and to font-family: the canary\'s names over other bytes, or the stack in another property, are walked', async () => {
         // The re-review's R-2: a pin held by names would excuse any look whose index names t-canary over any face.
         const row = await canaryRow();
-        assert.equal(row.look.packedTree, CANARY_TREE, 'the canary from public bytes is the canary\'s packed tree');
+        assert.equal(row.look.packedTree, TEST_CANARY_TREE, 'the canary from public bytes is the canary\'s packed tree');
         const read = async (repo) => privateRows(await servedSheets({ env: repo.selection, fixture: true, gitEnv: repo.env })).find((r) => r.lookClass === 't-canary');
         const reportOf = (look) => stackReport({ path: look.path, css: look.css, art: look.art ?? look.look.art, rootStack: rootStackOf(look.look.look, theme), printed, pinned: PINNED, served, cls: 't-canary', tree: look.look.packedTree });
         // The canary's sheet over a face holding one glyph, under the canary's class and file name; and the canary's own bytes beside one art file nothing names.
-        const oneGlyph = await read(plantCanary((path, contents) => (path === 'canary/art/jetbrains-mono-latin.woff2' ? faceBytes([0x41]) : contents)));
-        const extra = await read(plantCanary(undefined, { 'canary/art/extra.svg': canaryFiles()['canary/art/ground.svg'] }));
+        const oneGlyph = await read(plantTestCanary((path, contents) => (path === 'canary/art/jetbrains-mono-latin.woff2' ? faceBytes([0x41]) : contents)));
+        const extra = await read(plantTestCanary(undefined, { 'canary/art/extra.svg': canaryFiles({ id: 0xfc })['canary/art/ground.svg'] }));
         for (const [name, look] of [['one glyph', oneGlyph], ['an extra file', extra]]) {
-            assert.notEqual(look.look.packedTree, CANARY_TREE, name);
+            assert.notEqual(look.look.packedTree, TEST_CANARY_TREE, name);
             const result = reportOf(look);
             assert.equal(result.excused.length, 0, `${name}: excused by names alone`);
             assert.ok(result.problems.some((p) => /font-family: t-canary-mono/.test(p) && /names no served family/.test(p)), `${name}:\n  ${result.problems.join('\n  ') || '(no problem)'}`);
@@ -1049,7 +1069,7 @@ describe('a-private-stack-falls-to-a-served-face-for-what-its-faces-lack', () =>
         // The re-review's R-1: `all: initial` sets no family list, and resets font-family to its initial value, a font of the reader's machine.
         const WHY = /all: initial — resets font-family to the browser's default, a font of the reader's machine/;
         for (const rule of ['.t-canary .item-x { all: initial; }', ".t-canary .stall-name::after { all: initial; content: '\\25c6'; }"]) {
-            const repo = plantCanary((path, contents) => (path === 'canary/sheet.css' ? beforeReduce(contents, rule) : contents));
+            const repo = plantTestCanary((path, contents) => (path === 'canary/sheet.css' ? beforeReduce(contents, rule) : contents));
             const row = privateRows(await servedSheets({ env: repo.selection, fixture: true, gitEnv: repo.env })).find((r) => r.lookClass === 't-canary');
             const result = stackReport({ path: row.path, css: row.css, art: row.look.art, rootStack: rootStackOf(row.look.look, theme), printed, pinned: PINNED, served, cls: 't-canary', tree: row.look.packedTree });
             assert.ok(result.problems.some((p) => WHY.test(p)), `${rule}:\n  ${result.problems.join('\n  ') || '(no problem)'}`);

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * module a build hands the app when it selects `layout/fixture-private-looks`
  * at `preview`, mocked because a vitest run never selects one
  * (`scripts/private-looks-build.mjs`). The fixture is the real reserved,
- * paid id `0x04`, with a minted trim, a minted mood and an unminted crest.
+ * paid id `0xfc`, with a minted trim, a minted mood and an unminted crest.
  */
 vi.mock('virtual:stall-private-looks', async () =>
     (await import('./fixturePrivateLooks')).fixturePrivateLooksModule(),
@@ -50,7 +50,7 @@ const { wornSheetsOf } = await import('./wornSheet');
 const { WORN_ALL, contrastOwed, contrastPlan } = await import('./contrastPlan');
 const { diffPlan, shotPlan } = await import('./shotPlan');
 
-const FIXTURE_ID = 0x04;
+const FIXTURE_ID = 0xfc;
 
 afterEach(() => {
     sheetStates.clear();

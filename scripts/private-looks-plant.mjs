@@ -272,11 +272,21 @@ const CANARY_FACE_BYTE = Object.freeze({ at: 115, from: 0x5b, to: 0x5f });
  * leaves them out. Throws when the commit no longer holds what the recipe
  * reads in the shape it reads it.
  */
-export function canaryFiles({ at = CANARY_MADE_FROM } = {}) {
+export function canaryFiles({ at = CANARY_MADE_FROM, id } = {}) {
     const read = (path) => gitBlobAt({ dir: ROOT, commit: at, path });
     const text = (path) => read(path).toString('utf8');
     const rename = (from) =>
         from.replaceAll('t-fixture-private', 't-canary').replaceAll('att-fixture-', 'att-canary-').replaceAll('"Fixture ', '"Canary ').replace('"slug": "fixture"', '"slug": "canary"');
+    // The test canary (`TEST_CANARY_TREE`) is this recipe with the index's one id moved to the fixture's own, 0xfc: the bytes read at `at` name 4.
+    const reindexed = (index) => {
+        if (id === undefined) {
+            return index;
+        }
+        if (index.split('"id": 4,').length !== 2) {
+            throw new Error(`the fixture's index at ${at.slice(0, 12)} does not carry the one "id": 4 the test canary re-indexes`);
+        }
+        return index.replace('"id": 4,', `"id": ${id},`);
+    };
     const sheet = rename(text(`${CANARY_FIXTURE_DIR}/fixture/sheet.css`));
     if (sheet.split(CANARY_SHEET_NAMED).length !== 2) {
         throw new Error(`the fixture's sheet at ${at.slice(0, 12)} does not name itself once in the shape the canary recipe reads`);
@@ -287,7 +297,7 @@ export function canaryFiles({ at = CANARY_MADE_FROM } = {}) {
     }
     face[CANARY_FACE_BYTE.at] = CANARY_FACE_BYTE.to;
     return {
-        'index.json': rename(text(`${CANARY_FIXTURE_DIR}/index.json`)),
+        'index.json': reindexed(rename(text(`${CANARY_FIXTURE_DIR}/index.json`))),
         'canary/look.json': rename(text(`${CANARY_FIXTURE_DIR}/fixture/look.json`)),
         'canary/sheet.css': `${CANARY_COPYRIGHT_LINE}${sheet.replace(CANARY_SHEET_NAMED, `${CANARY_SHEET_NAMED}${CANARY_FACE_CSS}`)}`,
         'canary/fonts.json': CANARY_FONTS_JSON,
@@ -306,15 +316,36 @@ export function canaryFiles({ at = CANARY_MADE_FROM } = {}) {
  * answers what to commit, or `undefined` to leave it out; `add` puts files
  * beside them. Committed once, as `plantLooks` commits.
  */
-export function plantCanary(edit = (_path, contents) => contents, add = {}) {
+export function plantCanary(edit = (_path, contents) => contents, add = {}, options = {}) {
     const files = { 'README.md': 'a planted canary repository\n', 'LOG.md': 'a planted log\n' };
-    for (const [path, contents] of Object.entries(canaryFiles())) {
+    for (const [path, contents] of Object.entries(canaryFiles(options))) {
         const kept = edit(path, contents);
         if (kept !== undefined) {
             files[path] = kept;
         }
     }
     return committed({ ...files, ...add });
+}
+
+/**
+ * An `edit` for `plantLooks` that moves the fixture's index id (0xfc) to the
+ * travelling canary's, 0x04, and its class to the canary's (`PACKED_CLASSES`): the plants that stand in for a canary on the
+ * deploy road (the pin, the pack) need the id the road admits (step 9a-1).
+ */
+export const atTheCanarysId = (path, text) => (path === 'index.json' ? text.replace('"id": 252', '"id": 4').replace(PLANTED_CLASS, 't-canary') : text);
+
+/**
+ * The test canary's id: the tracked fixture's own reserved, paid, never
+ * released `0xfc` (step 9a-1). The test canary is the canary's public recipe
+ * with its index naming this id (`canaryFiles({ id })`, `plantTestCanary`),
+ * so the guards that read a canary's faces, content and served files have a
+ * subject that never travels and is never the look at `0x04`.
+ */
+export const TEST_CANARY_ID = 0xfc;
+
+/** A private look repository holding the test canary (the canary's recipe, indexed at `0xfc`): its packed tree is `TEST_CANARY_TREE`. */
+export function plantTestCanary(edit, add) {
+    return plantCanary(edit, add, { id: TEST_CANARY_ID });
 }
 
 /** `css` with `rule` placed before its reduce block — where a look sheet's rules go. */

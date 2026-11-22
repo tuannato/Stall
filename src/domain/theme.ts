@@ -362,8 +362,14 @@ export const WORKSHOP_THEME_ID = 0xff;
  * validates that repository's index against these lists). **Never a row of
  * this table**, so a public build reads a record naming one as an id it
  * ships no row for, like any other; and never a harness id (`0xff` the kit,
- * `0xfe` the skeleton, `0xfd` the fixture look). Two private looks may not
- * share one.
+ * `0xfe` the skeleton, `0xfd` the step-6 fixture look). Two private looks may
+ * not share one.
+ *
+ * **`0xfc` is the tracked fixture's** (step 9a-1): reserved and paid like
+ * `0x04`, never a row, and **never released** — it is never in
+ * `FREE_PRIVATE_LOOK_IDS` or `RELEASED_LOOK_IDS`, so every private-look test
+ * has a paid subject that can never reach production
+ * (`the-fixture-id-is-never-released`).
  *
  * **Whether a reserved id is paid, and whether it may reach production, are
  * decided here, in public, and never by the private index** (the step-8
@@ -404,9 +410,9 @@ export const WORKSHOP_THEME_ID = 0xff;
  * `a-paid-look-is-released-only-with-its-price-row`,
  * `a-private-look-id-is-reserved-and-unshared`.
  */
-export const PRIVATE_LOOK_IDS: readonly number[] = Object.freeze([0x04]);
+export const PRIVATE_LOOK_IDS: readonly number[] = Object.freeze([0x04, 0xfc]);
 export const FREE_PRIVATE_LOOK_IDS: readonly number[] = Object.freeze([]);
-export const PAID_LOOK_IDS: readonly number[] = Object.freeze([0x04]);
+export const PAID_LOOK_IDS: readonly number[] = Object.freeze([0x04, 0xfc]);
 export const RELEASED_LOOK_IDS: readonly number[] = Object.freeze([]);
 export const OVER_TARGET_LOOK_IDS: readonly number[] = Object.freeze([]);
 

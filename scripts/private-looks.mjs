@@ -134,8 +134,12 @@ export const PRIVATE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const PRIVATE_SLUG_MAX = 32;
 
 /**
- * **The look directories a preview may carry before any release, by
- * name** — a belt behind `CANARY_TREE`, which is the gate (PLAN § Decided
+ * **The look directories the deploy road packs, by name** (renamed from
+ * `PREVIEW_SLUGS`, step 9a-1: from a release on, production packs them too).
+ * Until 9b it names the canary alone; at 9b it names the slug of every
+ * released and preview-listed look (`pinLineFor` holds each pinned entry's
+ * slug to it, and its id to `RELEASED_LOOK_IDS` and `PREVIEW_LOOK_IDS`).
+ * A belt behind `CANARY_TREE`, which is the gate (PLAN § Decided
  * "Until a look is sold…": only a canary of public bytes travels, held by
  * a hash and not by a name; the owner, 2026-10-07 and 2026-10-08, on the
  * two 8c2 critics). Today the canary alone. Two readers: the pack's
@@ -154,13 +158,45 @@ export const PRIVATE_SLUG_MAX = 32;
  * a look by id and class), and both readers read this module synchronously
  * — the unwrap's road runs before anything is installed, with no type
  * stripping asked for. It lifts only with step 9's release commit:
- * `a-preview-carries-only-the-preview-slugs-until-a-release`
+ * `the-packed-slugs-are-the-canary-until-a-release`
  * (`scripts/looks-artifact.test.mjs`) fails the day `RELEASED_LOOK_IDS`
  * names an id, and `pinLineFor` refuses every pin then
  * (`previewRoadProblem`), so the release commit decides the preview road.
  * Pinned by its literal value in that test.
  */
-export const PREVIEW_SLUGS = Object.freeze(['canary']);
+export const PACKED_SLUGS = Object.freeze(['canary']);
+
+/**
+ * **The look classes the deploy road packs** (step 9a-1, the re-check's P3-2):
+ * the `cls` of every look `PACKED_SLUGS` names — public once the look is
+ * served, `t-canary` today. The pack's index check admits a `cls` value only
+ * from this list, and `beltProblems` holds each entry's `cls` to it, so a
+ * class cannot carry a draft's name. Changed with `PACKED_SLUGS` at 9b.
+ */
+export const PACKED_CLASSES = Object.freeze(['t-canary']);
+
+/**
+ * **The private looks, besides the released ones, that a pinned index may
+ * name** (step 9a-1; STEP-9-PLAN §3.2 and §13): a public list of ids, frozen
+ * and empty — a preview-listed draft rides every dispatch's artifact,
+ * production's included, so listing one is a reviewable public diff, as a
+ * release is. In `scripts/`, never in `src/domain/theme.ts`: the app reads
+ * no such list, and the unwrap's road reads this module before anything is
+ * installed. `pinLineFor` refuses a pinned index entry whose id is in neither
+ * this nor `RELEASED_LOOK_IDS`. A local preview build and the harness are not
+ * held to it: they carry whatever a selection names, so a draft is measured
+ * on the owner's machine without being listed anywhere. Pinned by its
+ * literal value in `a-pin-carries-only-released-or-listed-looks`.
+ */
+export const PREVIEW_LOOK_IDS = Object.freeze([]);
+
+/**
+ * The id of the travelling canary (`CANARY_TREE`), the one private look the
+ * deploy road admits before any release: `pinLineFor` admits it only while
+ * `RELEASED_LOOK_IDS` is empty, and 9b retires it with the canary's gate.
+ * The tracked fixture is `0xfc` and never this.
+ */
+export const TRAVELLING_CANARY_ID = 0x04;
 
 /**
  * **The one tree the preview road carries before any release**, the gate
@@ -188,6 +224,19 @@ export const PREVIEW_SLUGS = Object.freeze(['canary']);
  * value in `the-canary-is-public-bytes`.
  */
 export const CANARY_TREE = '1a92f4fc0ed2c2b8ae2ae775455c867f54c90c13';
+
+/**
+ * **The test canary's packed tree** (step 9a-1): the canary's public recipe
+ * (`canaryFiles`, `scripts/private-looks-plant.mjs`) with its index naming
+ * the tracked fixture's own id, `0xfc`, instead of `0x04`. It never
+ * travels: no pin names it and no deploy road admits it. It is the subject
+ * of the tests that read a canary's faces, content and served files
+ * (`served-faces`, `private-content`), so those never depend on the look at
+ * `0x04` or on the travelling canary. Rebuilt from public bytes, beside
+ * `CANARY_TREE`, by `the-canary-is-public-bytes`; pinned by its literal
+ * value there.
+ */
+export const TEST_CANARY_TREE = '02dc14f8ca2d26b41448b97fac7ff9691105b225';
 
 /**
  * **The one commit the preview road fetches before any release** (step
@@ -219,8 +268,8 @@ export const CANARY_COMMIT = '760237c8e9f246c7b7f28a8a91ce933832100930';
 
 /**
  * **A private look's seal, pinned by hash** (step 8g6; STEP-8G-PLAN §4.3):
- * by the look's class — never its id, since the tracked fixture also sits
- * at `0x04` and carries none — the one art file that names the look as
+ * by the look's class — never its id, since the tracked fixture sits at
+ * its own id, `0xfc`, and carries none — the one art file that names the look as
  * artwork, and the SHA-256 of its **served** bytes: `sanitizeSvg`'s
  * re-serialisation (`scripts/svg-allow.mjs`), what a build emits for an
  * SVG, so a source edit that serves the same bytes keeps the pin. A hash
@@ -251,7 +300,7 @@ export function previewRoadProblem(released) {
     }
     return released.length === 0
         ? undefined
-        : 'a release carries a private look: step 9 rewrites the preview road and this rule (CANARY_TREE, CANARY_COMMIT, the pin\'s and the pack\'s gate lines, PREVIEW_SLUGS, the pack\'s slug gate, pinLineFor)';
+        : 'a release carries a private look: step 9 rewrites the preview road and this rule (CANARY_TREE, CANARY_COMMIT, the pin\'s and the pack\'s gate lines, PACKED_SLUGS, the pack\'s slug gate, pinLineFor)';
 }
 
 /** A look's scoping class, one token under `t-` (`dressLook` adds it with `classList.add`). */
@@ -756,3 +805,74 @@ export function readPrivateLooksAt({ dir, commit, prefix, facts, fixture = false
     const indexText = index === undefined ? undefined : gitTextAt({ dir, commit, prefix, path: PRIVATE_INDEX, git, env });
     return { files, indexText, problems: [...twice, ...privateLooksProblems({ files, indexText, facts, fixture })] };
 }
+
+/** Every file a stylesheet's text names: each `url()` target, and each quoted `image-set()` entry. */
+export function cssTargets(css) {
+    const out = [];
+    for (const m of css.matchAll(/url\(\s*(['"]?)([^'")\s]+)\1\s*\)/g)) {
+        out.push(m[2]);
+    }
+    for (const m of css.matchAll(/image-set\(([^;{}]*)\)/g)) {
+        for (const q of m[1].matchAll(/(['"])([^'"]+)\1/g)) {
+            out.push(q[2]);
+        }
+    }
+    return out;
+}
+
+/** The art names a source sheet reaches, `./art/<name>` or `art/<name>`, by `url()` or `image-set()`. */
+export function artNamedBy(sheet) {
+    return new Set(
+        cssTargets(sheet).flatMap((target) => {
+            const m = /^(?:\.\/)?art\/([a-z0-9-]+\.(?:svg|woff2))$/.exec(target);
+            return m === null ? [] : [m[1]];
+        }),
+    );
+}
+
+/**
+ * **Every art file of a look is one its look serves** (step 9a-1; the
+ * critic's P2-1): the problems of `art` (the file names under a look's
+ * `art/`) against `sheet` (its `sheet.css` text) and `fontsText` (its
+ * `fonts.json`, or undefined). An SVG must be named by the sheet; a face
+ * (`.woff2`) by the sheet **and** by `fonts.json`; a licence (`.txt`) by
+ * `fonts.json`'s `licence`. Fail closed: a `fonts.json` that is not JSON of
+ * the expected shape names nothing. Pure; `pinLineFor` reads the files from
+ * git, and the pack runs its own shell twin of the sheet half
+ * (`PACK_SCRIPT`).
+ */
+export function servedArtProblems({ slug, art, sheet, fontsText }) {
+    // Comments stripped first: a name inside a comment is no reference (the pack's shell twin cannot tell the two apart, and says so).
+    const named = artNamedBy((sheet ?? '').replace(/\/\*[\s\S]*?\*\//g, ''));
+    const faces = new Set();
+    const licences = new Set();
+    try {
+        for (const font of JSON.parse(fontsText ?? '{}').fonts ?? []) {
+            for (const file of Object.keys(font.files ?? {})) faces.add(file);
+            if (typeof font.licence === 'string') licences.add(font.licence);
+        }
+    } catch {
+        // Names nothing: every face and licence below is then refused.
+    }
+    const problems = [];
+    for (const name of art) {
+        if (name.endsWith('.txt')) {
+            if (!licences.has(name)) problems.push(`${slug}/art/${name}: a licence fonts.json does not name`);
+        } else if (name.endsWith('.woff2')) {
+            if (!named.has(name) || !faces.has(name)) problems.push(`${slug}/art/${name}: a face its sheet and its fonts.json do not both name`);
+        } else if (!named.has(name)) {
+            problems.push(`${slug}/art/${name}: a file its sheet does not name — a look's art is what it serves, and an unnamed file would travel in every dispatch's artifact`);
+        }
+    }
+    return problems;
+}
+
+/**
+ * **The released ids the pack's index check embeds** — a mirror of
+ * `RELEASED_LOOK_IDS` (`src/domain/theme.ts`), here because the pack's
+ * module closure is plain `.mjs` and runs before anything is installed.
+ * `a-pin-carries-only-released-or-listed-looks` holds it equal to the theme
+ * table's list, so the release commit that names an id there goes red here
+ * until this is changed with it. Frozen, empty.
+ */
+export const PACKED_RELEASED_IDS = Object.freeze([]);

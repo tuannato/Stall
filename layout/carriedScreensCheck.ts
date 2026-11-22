@@ -39,6 +39,8 @@ import { CARRIED_SCREENS } from './carriedScreens';
 import { privateLookReads } from '../scripts/served-sheets.mjs';
 import { selectionFromEnv } from '../scripts/looks-selection.mjs';
 import type { PrivateLookSource } from '../src/domain/lookData';
+import { publicLookFacts } from '../scripts/private-looks.mjs';
+import { includedEntries, selectedIndex } from '../scripts/private-looks-build.mjs';
 
 /** Each paint's tree, as a digest of the document head and the painted root. */
 type Trees = Map<string, string>;
@@ -67,8 +69,19 @@ async function selectedModule(): Promise<CarryingModule> {
     };
 }
 
-/** The builds the comparison is made over: the tracked fixture, and the selection when one is named. */
-const BUILDS: readonly string[] = selectionFromEnv(process.env) === undefined ? ['the tracked fixture'] : ['the tracked fixture', 'the selected private looks'];
+/**
+ * A selection that carries no look (a production selection before a release:
+ * `includedEntries` for its target is empty, step 9a-1) is the public build:
+ * there is nothing to compare beside the fixture's build.
+ */
+const SELECTION = selectionFromEnv(process.env);
+const SELECTED_CARRIES_NOTHING = await (async () => {
+    if (SELECTION === undefined) return false;
+    const facts = await publicLookFacts();
+    const { index } = selectedIndex({ root: process.cwd(), selection: SELECTION, facts });
+    return includedEntries(index, SELECTION.target, facts).length === 0;
+})();
+const BUILDS: readonly string[] = SELECTION === undefined || SELECTED_CARRIES_NOTHING ? ['the tracked fixture'] : ['the tracked fixture', 'the selected private looks'];
 
 /** Every public look's paint of this part's screens, by `screen|class|variant`, in a build carrying `carrying` or none. */
 async function paintAll(carrying: CarryingModule | undefined, part: number): Promise<{ trees: Trees; screens: string[] }> {

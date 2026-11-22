@@ -222,11 +222,11 @@ describe('theme-table-ids-are-pinned', () => {
         // released is a public literal, so a private commit cannot free or
         // release one behind an opaque pin bump. Pinned by value, because
         // every other assertion reads its expectation from the list it tests.
-        expect(PRIVATE_LOOK_IDS).toEqual([0x04]);
+        expect(PRIVATE_LOOK_IDS).toEqual([0x04, 0xfc]);
         // Paid by default: no free private look exists, so every reserved id
         // is paid.
         expect(FREE_PRIVATE_LOOK_IDS).toEqual([]);
-        expect(PAID_LOOK_IDS).toEqual([0x04]);
+        expect(PAID_LOOK_IDS).toEqual([0x04, 0xfc]);
         // Empty for the whole of step 8: step 9 adds 0x04 beside its price row.
         expect(RELEASED_LOOK_IDS).toEqual([]);
         // No look is admitted over its art budget's target: an id joins this
@@ -269,6 +269,29 @@ describe('theme-table-ids-are-pinned', () => {
             expect(rgbOf(vars['--s-accent']!)).toEqual(theme.accent);
             expect(rgbOf(vars['--s-muted']!)).toEqual(theme.muted);
         }
+    });
+});
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+describe('the-fixture-id-is-never-released', () => {
+    /**
+     * Step 9a-1: the tracked fixture sits at its own reserved, paid id and
+     * never reaches production. The id is read from the fixture's own index
+     * (`layout/fixture-private-looks/index.json`), so a fixture moved to a
+     * released id turns this red; pinned beside it by literal value, 0xfc.
+     */
+    const fixtureId = (JSON.parse(readFileSync(join(HERE, '../../layout/fixture-private-looks/index.json'), 'utf8')) as { looks: { id: number }[] }).looks[0]!.id;
+
+    it('is reserved and paid, and in none of FREE_PRIVATE_LOOK_IDS, RELEASED_LOOK_IDS and OVER_TARGET_LOOK_IDS', () => {
+        expect(fixtureId).toBe(0xfc);
+        expect(PRIVATE_LOOK_IDS).toContain(fixtureId);
+        expect(PAID_LOOK_IDS).toContain(fixtureId);
+        expect(FREE_PRIVATE_LOOK_IDS).not.toContain(fixtureId);
+        expect(RELEASED_LOOK_IDS).not.toContain(fixtureId);
+        expect(OVER_TARGET_LOOK_IDS).not.toContain(fixtureId);
+        expect(isShippedThemeId(fixtureId)).toBe(false);
+        expect(decodeTheme(fixtureId).known).toBe(false);
     });
 });
 

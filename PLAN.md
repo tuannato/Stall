@@ -147,6 +147,39 @@ working accept, and there is no accept.
 
 ## Decided — do not re-argue
 
+- **Step 9a-1: the fixture sits at its own id, the deploy road carries only
+  released or listed looks, and production runs through `looks` (owner,
+  2026-11-22, D-2026-11-22-07 and -08, by recommendation; STEP-9-PLAN §2,
+  §3.1, §3.2, §3.6, §13).** The tracked fixture is `0xfc`, reserved, paid and
+  never released; `0x04` stays reserved and paid. The canary splits: the
+  travelling canary keeps `CANARY_TREE`, `CANARY_COMMIT` and the gate at
+  `0x04`; a test canary (the recipe indexed at `0xfc`, `TEST_CANARY_TREE`)
+  serves the face, content and served-faces guards. **What the road refuses
+  and what only `--write` refuses** (the 9a-1 critic's P2-1 to P2-3 and
+  re-check): `PACK_SCRIPT` itself holds `index.json` to an allow-list on
+  every dispatch: printable ASCII and no NUL or backslash; only the keys
+  `schema looks id slug cls stage paid`; a `slug` in `PACKED_SLUGS`, a `cls`
+  in `PACKED_CLASSES`, a `stage` of `preview` or `release`, an `id` that is a
+  whole integer among the released, preview-listed or (while the canary gate
+  stands) canary ids, numbers only after `id` and `schema`, `true`/`false`
+  only after `paid`; and every non-licence art file referenced by `url()` or
+  a quoted `art/<name>` in its slug's `sheet.css` (a reference inside a
+  comment is not told from one outside it; `pinLineFor` strips comments).
+  Not checked by the pack: that a class belongs to the slug beside it, and a
+  look directory no entry names. `pinLineFor`, run by `node
+  scripts/looks-pin.mjs --write` on the owner's machine, refuses all that and
+  also a directory no admitted entry names, a face `fonts.json` does not
+  name, a licence `fonts.json` does not name, and the canary's id on any tree
+  but `CANARY_TREE` (so that clause goes with the literal at 9b); a pin not
+  written by `--write` against the dispatched commit's lists is unchecked
+  beyond the pack's. `PREVIEW_LOOK_IDS` is in `scripts/`, frozen and empty;
+  `PACKED_SLUGS` is renamed from `PREVIEW_SLUGS`, with `PACKED_CLASSES` beside
+  it. Production runs the same `public-checks` and `looks` jobs as a preview
+  and carries
+  exactly the released looks, so before a release its `dist` is the public
+  build: **an expired read token now stops production too**, and a rollback
+  to a deploy from before the release paints its looks' stalls in the
+  default look. Nothing is released here; the release is 9b.
 - **A link names a listing by `?item=`, as it names a quote by `?pay=`
   (owner, 2026-11-22, D-2026-11-22-03 and -04).** `?item=<token id>` opens
   that token's listing face on the stall; `?pay=` resolves against quotes
@@ -1162,6 +1195,12 @@ money path this app can have, because nothing on it is derived.
   touch wall's payment plate (critic, 2026-11-22).** That plate is a BIP21 code
   that pays. The wall's listing code now makes the sentence true for listings
   and quotes; the plate is the exception. Not fixed here.
+- **A contrast box that flips (9a-1 critic, P3-1).**
+  `contrast|mobile|pay-xec|2|0|11|p.fine` (Neo, phone, the pay code's lede,
+  an honest-display role) reads 6.7996 in 20 of 21 kept dumps and 8.0694 in
+  the acf894d run alone: nondeterminism, optimistic in the outlier's
+  direction, unexplained and not read as a failure; a future run that moves
+  it is this, until someone finds the cause.
 - **Decoration motion and the probe's reads of it (generic, from the 8i3
   reviews).** (1) Decoration clocks restart on every repaint, so a slow drift,
   a crawling mover or a rain jump begins again; keeping the clocks across

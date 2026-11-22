@@ -82,7 +82,11 @@
  * believed, not measured. No look today overlaps two own faces in one
  * variant.
  *
- * **One named pin, and nothing else is excused** (`PINNED_STACKS`): the
+ * **One named pin per canary tree, and nothing else is excused**
+ * (`PINNED_STACKS`: the travelling canary's tree, `CANARY_TREE`, which a
+ * preview's selected `pnpm test` reads, and the test canary's,
+ * `TEST_CANARY_TREE`, which the guards' own tests plant; step 9a-1 kept both
+ * rather than retire the pin the deploy road still needs): the
  * canary's own tagline stack, which names its one face and no served family.
  * A pin is a look class, **the look's packed tree** (`CANARY_TREE`, the
  * tree a deploy pins, read by the merged list through `packedTreeOf`), a
@@ -129,7 +133,7 @@
  */
 import { parseLookFonts, woff2CodePoints } from './look-faces.mjs';
 import { rangePairs } from './probe-faces.mjs';
-import { CANARY_TREE } from './private-looks.mjs';
+import { CANARY_TREE, TEST_CANARY_TREE } from './private-looks.mjs';
 import { MAX_RANGE_CODE_POINTS, NO_GLYPH, SUBSET_SCRIPTS, cpName, lettersOfAnotherScript, scriptOfSubset, servedFaceSets } from './served-faces.mjs';
 import { declarationsOf, echo, firstFamily, parseSheet, shorthandFamilies, splitTopLevel } from './workshop-css.mjs';
 
@@ -158,16 +162,18 @@ const MAX_CODE_POINT = 0x10ffff;
  * `t-canary-mono, 'JetBrains Mono'`, and the pin leaves in the same diff
  * (its tripwire forces it).
  */
-export const PINNED_STACKS = Object.freeze([
-    Object.freeze({
-        cls: 't-canary',
-        tree: CANARY_TREE,
-        prop: 'font-family',
-        selector: '.t-canary .stall-tagline',
-        stack: 't-canary-mono',
-        why: "the canary's one stack: its own Latin face and no served face after it, so whatever that line paints and the face lacks — today the seller's marked letters — draws per OS; preview-only public bytes, kept until the next canary change",
-    }),
-]);
+export const PINNED_STACKS = Object.freeze(
+    [CANARY_TREE, TEST_CANARY_TREE].map((tree) =>
+        Object.freeze({
+            cls: 't-canary',
+            tree,
+            prop: 'font-family',
+            selector: '.t-canary .stall-tagline',
+            stack: 't-canary-mono',
+            why: "the canary's one stack: its own Latin face and no served face after it, so whatever that line paints and the face lacks — today the seller's marked letters — draws per OS; preview-only public bytes, kept until the next canary change",
+        }),
+    ),
+);
 
 const normal = (text) => String(text).replace(/\s+/g, ' ').trim();
 
@@ -578,15 +584,17 @@ export function stackReport({ path = 'sheet.css', css, art, rootStack, printed, 
  * for every character. It leaves in the same diff as the range comes
  * (its tripwire forces it).
  */
-export const PINNED_RANGELESS_FACES = Object.freeze([
-    Object.freeze({
-        cls: 't-canary',
-        tree: CANARY_TREE,
-        family: 't-canary-mono',
-        file: 'art/jetbrains-mono-latin.woff2',
-        why: "the canary's one face states no unicode-range, and the canary is preview-only public bytes held by a hash; a range is a new canary commit, which is the owner's",
-    }),
-]);
+export const PINNED_RANGELESS_FACES = Object.freeze(
+    [CANARY_TREE, TEST_CANARY_TREE].map((tree) =>
+        Object.freeze({
+            cls: 't-canary',
+            tree,
+            family: 't-canary-mono',
+            file: 'art/jetbrains-mono-latin.woff2',
+            why: "the canary's one face states no unicode-range, and the canary is preview-only public bytes held by a hash; a range is a new canary commit, which is the owner's",
+        }),
+    ),
+);
 
 /** What a face's range does not state, as a sentence part, or undefined when it states a range this reader walks. */
 function rangeNotStated(face) {
