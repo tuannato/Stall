@@ -930,6 +930,19 @@ export type StallView = WindowState & {
      */
     payHintScroll?: true;
     /**
+     * The listing an `?item=` link named, as the parameter was written — the
+     * whole token id when this app wrote the link, a prefix of at least
+     * twelve hex when someone typed one — resolved against the listings this
+     * page read for this stall and never against the chain. Absent when a
+     * well-formed `?pay=` is beside it (the money road wins), and taken off
+     * when the reader leaves the face it opened.
+     *
+     * What to say when it opened nothing is worked out at paint time from
+     * this and the book on screen (`itemHintAnswer`), never stored: a stored
+     * sentence went stale under a live relist or a later whole read.
+     */
+    itemHint?: string;
+    /**
      * tokenId → the seller's own words about that token.
      *
      * Deliberately **not** on `TokenMeta`. §4 allows session memory of a name

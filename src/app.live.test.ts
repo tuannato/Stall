@@ -13,8 +13,10 @@ import type { DescriptionLookup } from './net/descriptions';
 import { UNKNOWN_TXID } from './net/live';
 import { SECOND_FEED } from './net/hosts';
 import { p2pkhOutputScript } from './net/script';
-import { stallPath } from './domain/route';
+import { itemLandingUrl, stallPath } from './domain/route';
 import {
+    ITEM_HINT_PARTIAL,
+    ITEM_HINT_UNKNOWN,
     SELECTION_DROPPED,
     selectionDroppedItems,
     QUOTE_MINTED_CHIP,
@@ -4829,6 +4831,172 @@ describe('the-door-and-a-broadcast-drop-the-pay-hint', () => {
         boot(root);
         await flush();
         expect(viewOf(root)?.payHint).toBe('cd'.repeat(6));
+    });
+});
+
+describe('the-door-a-broadcast-and-a-window-drop-the-item-hint', () => {
+    /**
+     * `?item=` on `?pay=`'s terms (D-2026-11-22-03): the door is not a stall,
+     * and neither unattended screen mounts a face, so a listing named there
+     * would open nothing and say nothing. The real `loadCurrent`, because the
+     * parameter is read there.
+     */
+    it('carries no item hint on the apex, under a broadcast or on a wall', async () => {
+        const hint = TOKEN.slice(0, 12);
+        window.history.replaceState(null, '', `/?item=${hint}`);
+        const door = document.createElement('div');
+        boot(door);
+        await flush();
+        expect(viewOf(door)?.route.kind).toBe('home');
+        expect(viewOf(door)?.itemHint).toBeUndefined();
+        expect(door.querySelector('[data-role="item-hint-note"]')).toBeNull();
+
+        for (const search of [`?view=broadcast&item=${hint}`, `?view=window&item=${hint}`]) {
+            chain.book = { kind: 'offers', offers: [OFFER] };
+            window.history.replaceState(null, '', `${stallPath(PK)}${search}`);
+            const root = document.createElement('div');
+            boot(root);
+            await flush();
+            expect(viewOf(root)?.itemHint, search).toBeUndefined();
+            expect(viewOf(root)?.overlay.kind, search).toBe('idle');
+        }
+    });
+
+    it('carries it on an ordinary stall URL, and opens that listing’s face', async () => {
+        chain.book = { kind: 'offers', offers: [OFFER] };
+        window.history.replaceState(null, '', `${stallPath(PK)}?item=${TOKEN.slice(0, 12)}`);
+        const root = document.createElement('div');
+        boot(root);
+        await flush();
+        expect(viewOf(root)?.itemHint).toBe(TOKEN.slice(0, 12));
+        expect(viewOf(root)?.overlay).toEqual({ kind: 'item', tokenId: TOKEN, rail: 'listings' });
+        expect(root.querySelector('[data-role="item-face"] [data-role="price"]')).not.toBeNull();
+    });
+});
+
+describe('an-item-note-follows-the-book-it-is-about', () => {
+    /**
+     * The note is worked out from the book on screen at every paint
+     * (D-2026-11-22-04). Stored once, it stayed false: "not listing" over the
+     * item's own row after a live relist (the critic's T1), and "could not
+     * read" after a later whole read (T6). A live read moves the note only;
+     * no face opens under a reader who is browsing the shop.
+     */
+    const note = (root: HTMLElement) =>
+        root.querySelector('[data-role="item-hint-note"]')?.textContent ?? undefined;
+
+    it('takes "not listing" away when a live relist puts the item on the shelf', async () => {
+        window.history.replaceState(null, '', `${stallPath(PK)}?item=${TOKEN}`);
+        const { root } = bootStall(stallEmpty({ itemHint: TOKEN }));
+        await flush();
+        expect(note(root)).toBe(ITEM_HINT_UNKNOWN);
+
+        chain.book = { kind: 'offers', offers: [OFFER] };
+        watches[0]!.hooks.onChanged?.('message');
+        await until(() => root.querySelector('.item-head') !== null);
+        expect(root.querySelector('.item-head'), 'the relisted row').not.toBeNull();
+        expect(note(root)).toBeUndefined();
+        expect(root.querySelector('[data-role="item-face"]'), 'no face opens on a live read').toBeNull();
+    });
+
+    it('takes "could not read all" away when a later read is whole and holds the listing', async () => {
+        const named = 'cc'.repeat(32);
+        window.history.replaceState(null, '', `${stallPath(PK)}?item=${named}`);
+        const { root } = bootStall({
+            ...stallEmpty({ itemHint: named, fetch: { kind: 'offers', offers: [OFFER], dropped: 1 } }),
+            offers: [OFFER],
+        });
+        await flush();
+        expect(note(root)).toBe(ITEM_HINT_PARTIAL);
+
+        const second = { ...OFFER, outpoint: { txid: 'c1'.repeat(32), outIdx: 1 }, tokenId: named };
+        chain.book = { kind: 'offers', offers: [OFFER, second] };
+        watches[0]!.hooks.onChanged?.('message');
+        await until(() => root.querySelectorAll('.item-head').length === 2);
+        expect(root.querySelectorAll('.item-head')).toHaveLength(2);
+        expect(note(root)).toBeUndefined();
+    });
+});
+
+describe('a-stall-composed-item-link-is-not-taken-by-a-planted-listing', () => {
+    /**
+     * The critic's T3, red at f3726be: a link of twelve hex opened a
+     * stranger's planted token that shared the prefix once the seller's had
+     * sold out, and said "several" while both stood. The link names the whole
+     * token id now, so only the seller's own token matches it.
+     */
+    const real = 'ab12cd34ef56' + '00'.repeat(26);
+    const planted = 'ab12cd34ef56' + 'ff'.repeat(26);
+    const offerOf = (tokenId: string, txid: string) => ({
+        ...OFFER,
+        outpoint: { txid, outIdx: 1 },
+        tokenId,
+    });
+    const land = () => {
+        const href = itemLandingUrl(stallPath(PK), real)!;
+        window.history.replaceState(null, '', href);
+    };
+
+    it('opens nothing over a planted token that shares a prefix, when the real one is gone', async () => {
+        land();
+        chain.book = { kind: 'offers', offers: [offerOf(planted, 'ef'.repeat(32))] };
+        const root = document.createElement('div');
+        boot(root);
+        await flush();
+        expect(viewOf(root)?.overlay.kind).toBe('idle');
+        expect(root.querySelector('[data-role="item-hint-note"]')?.textContent).toBe(ITEM_HINT_UNKNOWN);
+    });
+
+    it('opens the real token’s face while both stand, never "several"', async () => {
+        land();
+        chain.book = {
+            kind: 'offers',
+            offers: [offerOf(real, 'e1'.repeat(32)), offerOf(planted, 'ef'.repeat(32))],
+        };
+        const root = document.createElement('div');
+        boot(root);
+        await flush();
+        expect(viewOf(root)?.overlay).toEqual({ kind: 'item', tokenId: real, rail: 'listings' });
+        expect(root.querySelector('[data-role="item-hint-note"]')).toBeNull();
+    });
+});
+
+describe('a-pay-hint-wins-over-an-item-hint', () => {
+    /**
+     * A link this app never writes, carrying both. The pay sheet is the money
+     * road and the page cannot ask which was meant, so a well-formed `?pay=`
+     * wins and `?item=` is not carried at all. A malformed `?pay=` is no
+     * `?pay=` — ignored on its own rule — and takes nothing from the `?item=`.
+     */
+    it('carries the pay hint alone when both are well formed', async () => {
+        chain.book = { kind: 'offers', offers: [OFFER] };
+        window.history.replaceState(
+            null,
+            '',
+            `${stallPath(PK)}?item=${TOKEN.slice(0, 12)}&pay=${'cd'.repeat(6)}`,
+        );
+        const root = document.createElement('div');
+        boot(root);
+        await flush();
+        expect(viewOf(root)?.payHint).toBe('cd'.repeat(6));
+        expect(viewOf(root)?.itemHint).toBeUndefined();
+        expect(viewOf(root)?.overlay.kind, 'no listing face behind the pay link').not.toBe('item');
+        expect(root.querySelector('[data-role="item-hint-note"]')).toBeNull();
+    });
+
+    it('carries the item hint beside a pay param it ignores as malformed', async () => {
+        chain.book = { kind: 'offers', offers: [OFFER] };
+        window.history.replaceState(
+            null,
+            '',
+            `${stallPath(PK)}?pay=NOT-HEX&item=${TOKEN.slice(0, 12)}`,
+        );
+        const root = document.createElement('div');
+        boot(root);
+        await flush();
+        expect(viewOf(root)?.payHint).toBeUndefined();
+        expect(viewOf(root)?.itemHint).toBe(TOKEN.slice(0, 12));
+        expect(viewOf(root)?.overlay.kind).toBe('item');
     });
 });
 

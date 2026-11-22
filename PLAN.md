@@ -147,6 +147,19 @@ working accept, and there is no accept.
 
 ## Decided — do not re-argue
 
+- **A link names a listing by `?item=`, as it names a quote by `?pay=`
+  (owner, 2026-11-22, D-2026-11-22-03 and -04).** `?item=<token id>` opens
+  that token's listing face on the stall; `?pay=` resolves against quotes
+  alone, so every decoration's "Buy it" and Wearing link, which used it,
+  landed on "does not quote" on the fittings stall. Both links use `?item=`
+  and name the **whole** token id: the book is where a stranger can plant a
+  listing, and a shorter prefix is one a planted token can share. Why the
+  face and not Cashtab's action-less token page, which buys nothing by itself
+  and is where the face's own Buy control goes: the buyer first sees this
+  stall's own covenant figure, its stock and the two Cashtab lines, on the
+  stall that sells it. Never `action=BUY`, which takes the cheapest offer of
+  the token and can sell another maker's. A well-formed `?pay=` beside an
+  `?item=` wins.
 - **The first-fold rule for nodes below the goods binds at the page passes'
   heights, not below them (owner, 2026-11-21, by recommendation).** It is
   measured where the billboard paints (844 and 900 tall); on a shorter phone a

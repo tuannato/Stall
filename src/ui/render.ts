@@ -66,6 +66,7 @@ import {
 import { shortAddress,
     parseSellerParam,
     PAY_PARAM_PREFIX,
+    itemLandingUrl,
     payLandingUrl,
     stallPath,
 } from '../domain/route';
@@ -1838,7 +1839,7 @@ function paintUnresolvable(
         // theirs: a fact about the seller, a retry, and no control that
         // lists a token.
         stall.append(header(copy.NEVER_SPENT_HEADER, copy.FIRST_STALL_SUB, address));
-        appendPayHintNote(body, view);
+        appendLinkNote(body, view);
         const note = el('p', 'mid-p', copy.NEVER_SPENT_VISITOR);
         note.setAttribute('data-role', 'never-spent');
         body.append(note);
@@ -1856,7 +1857,7 @@ function paintUnresolvable(
     // about this page: it is watching (`waiting-address-resolves-on-its-own`).
     // No timing is promised: the wrong wallet, a silent node or a dropped
     // socket each break the promise a "seconds" would make.
-    appendPayHintNote(body, view);
+    appendLinkNote(body, view);
     const card = el('section', 'card beat first-stall');
     card.setAttribute('data-role', 'first-stall');
     card.append(stepsList(copy.FIRST_STALL_STEPS, 0));
@@ -1995,7 +1996,7 @@ function paintStoppedLooking(
     body.append(
         mid(copy.UNRESOLVED_TITLE, [copy.UNRESOLVED_BODY, copy.UNRESOLVED_HINT]),
     );
-    appendPayHintNote(body, view);
+    appendLinkNote(body, view);
     body.append(retryControl(handlers));
     stall.append(body);
     stall.append(stallFooter(identityOf(view), view, handlers));
@@ -2181,7 +2182,7 @@ function paintEmpty(
         ),
     );
     const body = el('main', 'stall-body');
-    const hint = payHintNote(view);
+    const hint = linkNote(view);
     if (hint !== null) {
         body.append(hint);
     }
@@ -2244,7 +2245,7 @@ function paintUnreadable(
             : header(displayName(view), copy.UNREADABLE_SUB, view.address),
     );
     const body = el('main', 'stall-body');
-    appendPayHintNote(body, view);
+    appendLinkNote(body, view);
     const face = facePanel(view, handlers);
     if (face !== null) {
         // One token's face replaces the rail it came from: no tabs, no rows.
@@ -2277,7 +2278,7 @@ function paintUnreachable(
     }
 
     const body = el('main', 'stall-body');
-    appendPayHintNote(body, view);
+    appendLinkNote(body, view);
     const face = facePanel(view, handlers);
     if (face !== null) {
         // One token's face replaces the rail it came from: no tabs, no rows.
@@ -2362,7 +2363,7 @@ function paintOffers(
         ),
     );
     const body = el('main', 'stall-body');
-    const hint = payHintNote(view);
+    const hint = linkNote(view);
     if (hint !== null) {
         body.append(hint);
     }
@@ -2820,11 +2821,14 @@ function offersOf(view: StallView): readonly StallOffer[] {
         : [];
 }
 
-/** Distinct listed tokens this page chose not to paint. */
-function withheldListings(view: StallView): number {
+/** Distinct listed tokens this page chose not to paint, of those whose id starts with `prefix`. */
+function withheldListings(view: StallView, prefix = ''): number {
     const ids = new Set<string>();
     for (const offer of view.fetch?.kind === 'offers' ? view.fetch.offers : []) {
-        if (isWithheldToken(offer.tokenId, view.tokens.get(offer.tokenId))) {
+        if (
+            offer.tokenId.startsWith(prefix) &&
+            isWithheldToken(offer.tokenId, view.tokens.get(offer.tokenId))
+        ) {
             ids.add(offer.tokenId);
         }
     }
@@ -3533,14 +3537,104 @@ function scrollSectionIntoView(node: Element | null): void {
 }
 
 /**
- * What a `?pay=` link that opened nothing has to say, under the screen it
- * landed on. Two sentences, and only one of them is about the seller.
+ * What a `?pay=` or `?item=` link that opened nothing has to say, under the
+ * screen it landed on. At most one of the two is ever set: a well-formed
+ * `?pay=` wins and the app does not carry `?item=` beside it.
  */
-function appendPayHintNote(body: HTMLElement, view: StallView): void {
-    const note = payHintNote(view);
+function appendLinkNote(body: HTMLElement, view: StallView): void {
+    const note = linkNote(view);
     if (note !== null) {
         body.append(note);
     }
+}
+
+function linkNote(view: StallView): HTMLElement | null {
+    return payHintNote(view) ?? itemHintNote(view);
+}
+
+/** What an `?item=` link says when it opened no face. */
+export type ItemHintNote = 'unknown' | 'partial' | 'unread' | 'withheld' | 'several';
+
+/**
+ * What an `?item=` link comes to over the view as it stands: the one
+ * listed token it names (`open`), a sentence (`note`), or nothing to say.
+ *
+ * Worked out from the book on screen and never stored (D-2026-11-22-04):
+ * the app opens the face from it once, when the load answers, and every
+ * paint asks it again for the note — so a live relist that puts the item
+ * on the shelf takes "not listing" away, and a later whole read takes
+ * "could not read" away, where a stored note stayed false under both.
+ *
+ * Resolved against `listingsInShopOrder` — the rows the face itself is
+ * found in, withheld tokens out — by distinct TOKEN: two offers of one
+ * token, the seller's and a stranger's gift, are one listing and one face.
+ * Silent while any face is up (the link's or one the reader opened, or one
+ * a live sell-out hid under an `item` overlay) and while the stall is still
+ * opening — an address route opens as `unresolved`, so that test comes
+ * first, or the answer over an opening frame would be "could not read". (No
+ * opening screen paints the note today; the order is held on this function
+ * by `an-item-link-is-answered-from-the-view-as-it-stands`.)
+ */
+export function itemHintAnswer(
+    view: StallView,
+): { open: string } | { note: ItemHintNote } | undefined {
+    const hint = view.itemHint;
+    const fetch = view.fetch;
+    if (hint === undefined || view.overlay.kind === 'item' || fetch?.kind === 'opening') {
+        return undefined;
+    }
+    const route = view.route.kind;
+    if (route === 'unresolved' || route === 'unresolvable') {
+        // No key, so no book was asked: our gap, never the seller's absence.
+        return { note: 'unread' };
+    }
+    // The door and an unreadable link carry no book and are no stall.
+    if (fetch === undefined) {
+        return undefined;
+    }
+    const named = new Set(
+        listingsInShopOrder(view)
+            .map((listing) => listing.tokenId)
+            .filter((tokenId) => tokenId.startsWith(hint)),
+    );
+    if (named.size === 1) {
+        return { open: [...named][0]! };
+    }
+    if (named.size > 1) {
+        return { note: 'several' };
+    }
+    if (withheldListings(view, hint) > 0) {
+        return { note: 'withheld' };
+    }
+    if (fetch.kind === 'empty') {
+        return { note: 'unknown' };
+    }
+    if (fetch.kind === 'offers') {
+        return { note: (fetch.dropped ?? 0) > 0 ? 'partial' : 'unknown' };
+    }
+    return { note: 'unread' };
+}
+
+/**
+ * An `?item=` link that opened no listing face. Its own sentences and its own
+ * role: the quote rail's note says "does not quote", which is false of a
+ * listing and was what every decoration's buy link printed until 2026-11-22.
+ */
+function itemHintNote(view: StallView): HTMLElement | null {
+    const answer = itemHintAnswer(view);
+    if (answer === undefined || !('note' in answer)) {
+        return null;
+    }
+    const sentence: Record<ItemHintNote, string> = {
+        unknown: copy.ITEM_HINT_UNKNOWN,
+        partial: copy.ITEM_HINT_PARTIAL,
+        unread: copy.ITEM_HINT_UNREAD,
+        withheld: copy.ITEM_HINT_WITHHELD,
+        several: copy.ITEM_HINT_SEVERAL,
+    };
+    const note = el('p', 'note', sentence[answer.note]);
+    note.setAttribute('data-role', 'item-hint-note');
+    return note;
 }
 
 function payHintNote(view: StallView): HTMLElement | null {
@@ -8450,11 +8544,14 @@ function nameSheet(view: StallView, handlers: StallHandlers): HTMLElement {
                 // own page for this token, the same landing link the credit
                 // line on every decorated stall now carries. Not on a row
                 // this stall already holds, and not on one nothing can hold.
+                // `?item=`, which opens the token's LISTING face: a decoration
+                // is sold as an Agora listing, and `?pay=` resolves against
+                // quotes alone, so it printed "does not quote" (2026-11-22).
                 const shop = copy.FITTINGS_STALL;
                 const href =
                     row.tokenId === undefined || shop === undefined || held?.has(row.tokenId) === true
                         ? undefined
-                        : payLandingUrl(stallPath(shop), row.tokenId);
+                        : itemLandingUrl(stallPath(shop), row.tokenId);
                 if (href !== undefined) {
                     const buy = el('a', 'mini dec-buy', copy.DECOR_ROW_BUY);
                     buy.setAttribute('data-role', `decor-buy-${slot}-${row.bit}`);
@@ -11627,10 +11724,12 @@ function stallFooter(
          * a decoration is only ever seen by the person who already owns it.
          *
          * Each name is a link to that row's own page in the fittings stall,
-         * not to the shop's front door: `payLandingUrl` is the shipped
-         * mechanism for naming one item by a prefix of its token id, and it
-         * opens the pay sheet for that item when the shop quotes it. A row
-         * with no token is not a link, because there is nothing to open.
+         * not to the shop's front door: `itemLandingUrl` names one listing by
+         * a prefix of its token id and opens that token's listing face. It
+         * was `payLandingUrl` until 2026-11-22, which resolves against quotes
+         * alone, and a decoration is sold as a listing: every such link
+         * landed on "this stall does not quote". A row with no token is not
+         * a link, because there is nothing to open.
          *
          * A new tab, so a visitor reading a stall does not lose it — and this
          * anchor may hold its destination, unlike the Pay controls: it points
@@ -11645,14 +11744,14 @@ function stallFooter(
                 line.append(copy.WEARING_SEP);
             }
             const shop = copy.FITTINGS_STALL;
-            // `payLandingUrl` answers `undefined` rather than guessing when
+            // `itemLandingUrl` answers `undefined` rather than guessing when
             // the id is not one it can vouch for, and an anchor with no
             // destination is a control that does not do what it says — so a
             // row without a usable link stays the words it always was.
             const href =
                 row.tokenId === undefined || shop === undefined
                     ? undefined
-                    : payLandingUrl(stallPath(shop), row.tokenId);
+                    : itemLandingUrl(stallPath(shop), row.tokenId);
             if (href === undefined) {
                 line.append(row.label);
                 return;

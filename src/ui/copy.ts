@@ -2069,6 +2069,31 @@ export const PAY_HINT_WITHHELD =
     'This link named a token this page does not carry, so there is nothing to pay for here.';
 
 /**
+ * An `?item=` link that opened no listing face (D-2026-11-22-03). Its own
+ * sentences, never `?pay=`'s: that rail is the seller's quotes, this one is
+ * the Agora listings. Each is worked out from the book on screen at every
+ * paint, so it follows a live relist or a later whole read.
+ * - `UNKNOWN` is about the stall, said only over a book this page read
+ *   whole (offers with nothing dropped, or empty);
+ * - `PARTIAL` is a book read with rows this page could not read, one of
+ *   which may be this one;
+ * - `UNREAD` is a book this page did not read at all, or a stall whose key
+ *   it never learned;
+ * - `SEVERAL` is a hand-written prefix two or more listed tokens share. A
+ *   link this app writes names the whole token id and can never meet it.
+ */
+export const ITEM_HINT_UNKNOWN = 'This link named an item this stall is not listing';
+export const ITEM_HINT_PARTIAL =
+    'This link named an item, and this page could not read all of this stall\u2019s listings';
+export const ITEM_HINT_UNREAD =
+    'This link named an item, and this page could not read this stall\u2019s listings';
+/** The link named a listing this page read and withholds by its own rule. */
+export const ITEM_HINT_WITHHELD =
+    'This link named a token this page does not carry, so there is no listing to show here.';
+export const ITEM_HINT_SEVERAL =
+    'This link matches more than one item this stall is listing, so it opened none of them';
+
+/**
  * The seller's own tolerance control (STLD tag 0x03), on USD quotes only \u2014
  * an XEC quote involves no rate, so there is no drift for a margin to cover.
  */

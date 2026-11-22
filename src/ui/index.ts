@@ -1,6 +1,7 @@
 export {
     cheapestOf,
     identityOf,
+    itemHintAnswer,
     listingsInShopOrder,
     quotedItems,
     unreadChosen,

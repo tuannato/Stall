@@ -2,9 +2,11 @@ import { encodeCashAddress } from 'ecashaddrjs';
 import { isWithheldToken } from './domain/withheld';
 import { fromHex, shaRmd160, toHex } from 'ecash-lib';
 import {
+    ITEM_PARAM,
     PAY_PARAM,
     isHomePath,
     parseBroadcastParams,
+    parseItemParam,
     parseWindowParams,
     parsePayParam,
     parseSellerParam,
@@ -160,6 +162,7 @@ import {
     broadcastCards,
     broadcastFigure,
     identityOf,
+    itemHintAnswer,
     quotedItems,
     unreadChosen,
     renderStall,
@@ -275,10 +278,10 @@ export const BROADCAST_RAIL_REST_MS = 3_000;
 export const BROADCAST_RAIL_LIVE_MS = 5_000;
 
 /**
- * Copy the URL's own parameters onto a view — the stream overlay's, and the
- * item a scanned `?pay=` link named. Used by both `loadCurrent` and
- * `openingFromLocation`: `refresh` paints the latter first, and a first frame
- * without `view.broadcast` is the shop.
+ * Copy the URL's own parameters onto a view — the stream overlay's, the item
+ * a scanned `?pay=` link named, and the listing an `?item=` link named. Used
+ * by both `loadCurrent` and `openingFromLocation`: `refresh` paints the
+ * latter first, and a first frame without `view.broadcast` is the shop.
  */
 function withUrlParams(state: AppState): AppState {
     // The door is not a stall. `view=broadcast` on `/` is dropped here, and so
@@ -300,7 +303,21 @@ function withUrlParams(state: AppState): AppState {
         broadcast === undefined && window === undefined
             ? parsePayParam(location.search)
             : undefined;
-    if (broadcast === undefined && window === undefined && payHint === undefined) {
+    // `?item=` on the same terms, and **`?pay=` wins** when both are well
+    // formed: the pay sheet is the money road and a link this app never
+    // writes cannot be asked which of the two it meant. A malformed `?pay=`
+    // is no `?pay=` (it is ignored either way), so it takes nothing from an
+    // `?item=` beside it.
+    const itemHint =
+        broadcast === undefined && window === undefined && payHint === undefined
+            ? parseItemParam(location.search)
+            : undefined;
+    if (
+        broadcast === undefined &&
+        window === undefined &&
+        payHint === undefined &&
+        itemHint === undefined
+    ) {
         return state;
     }
     return {
@@ -310,6 +327,7 @@ function withUrlParams(state: AppState): AppState {
             ...(broadcast === undefined ? {} : { broadcast }),
             ...(window === undefined ? {} : { window }),
             ...(payHint === undefined ? {} : { payHint }),
+            ...(itemHint === undefined ? {} : { itemHint }),
         },
     };
 }
@@ -837,18 +855,57 @@ export function boot(
      * state must stay null. The path and every other param are kept, so a
      * `?view=` or `?m=` link survives a close.
      */
-    const dropPayParam = (): void => {
+    const dropSearchParams = (names: readonly string[]): void => {
         const url = new URL(window.location.href);
-        if (!url.searchParams.has(PAY_PARAM)) {
+        const present = names.filter((name) => url.searchParams.has(name));
+        if (present.length === 0) {
             return;
         }
-        url.searchParams.delete(PAY_PARAM);
+        for (const name of present) {
+            url.searchParams.delete(name);
+        }
         window.history.replaceState(
             window.history.state,
             '',
             `${url.pathname}${url.search}${url.hash}`,
         );
     };
+    /**
+     * An `?item=` beside the `?pay=` goes with it: that link was answered as
+     * a pay link and its `?item=` never was (`withUrlParams`), and left in
+     * the URL it would open a listing face on the next load the buyer did
+     * not ask for.
+     */
+    const dropPayParam = (): void => {
+        if (new URL(window.location.href).searchParams.has(PAY_PARAM)) {
+            dropSearchParams([PAY_PARAM, ITEM_PARAM]);
+        }
+    };
+    /**
+     * `?item=`'s twin of the above, and for the same reason: once the reader
+     * leaves the listing face the link opened, Back, a tab discard or a
+     * wallet hand-off that re-runs the document must not put it back.
+     *
+     * Only the face's own two ways out drop it: its back control and its
+     * cross-link to the other rail's face. Stated, not fixed: leaving by the
+     * door, by opening another stall or by a pin is a `pushState`, so the
+     * entry left behind keeps `?item=` — Back to it in this page answers
+     * nothing (the link is used), but a reload or a discarded tab there opens
+     * the face again. A dock press keeps the face as the overlay (a panel is
+     * not a way out of it), so the param stays with it. And, older than this
+     * and true of every face: a live sell-out hides the face while the overlay
+     * stays `item` and the URL keeps the param, and a relist brings the face
+     * back unasked.
+     */
+    const dropItemParam = (): void => {
+        dropSearchParams([ITEM_PARAM]);
+    };
+    /**
+     * An `?item=` link is answered once per page load, as `?pay=` is: a
+     * Retry is a refresh of the same load and must not reopen a face the
+     * reader closed.
+     */
+    let itemHintUsed = false;
     /**
      * Which rail of the Shop panel is on screen, and the stall that choice
      * belongs to.
@@ -1681,7 +1738,22 @@ export function boot(
                 paint();
             },
             onOpenItem: (tokenId, rail) => {
-                state = { ...state, view: { ...state.view, overlay: { kind: 'item', tokenId, rail } } };
+                // The face's cross-link to the other rail leaves the face an
+                // `?item=` link may have opened: from here, a reload is not
+                // that link's to answer, and the page has nothing more to
+                // say about it.
+                const leaving = state.view.overlay.kind === 'item';
+                if (leaving) {
+                    dropItemParam();
+                }
+                state = {
+                    ...state,
+                    view: {
+                        ...state.view,
+                        ...(leaving ? { itemHint: undefined } : {}),
+                        overlay: { kind: 'item', tokenId, rail },
+                    },
+                };
                 paint();
             },
             onItemHow: (open) => {
@@ -1713,7 +1785,18 @@ export function boot(
                 void refresh();
             },
             onCloseSheet: () => {
-                state = { ...state, view: { ...state.view, overlay: { kind: 'idle' } } };
+                const leaving = state.view.overlay.kind === 'item';
+                if (leaving) {
+                    dropItemParam();
+                }
+                state = {
+                    ...state,
+                    view: {
+                        ...state.view,
+                        ...(leaving ? { itemHint: undefined } : {}),
+                        overlay: { kind: 'idle' },
+                    },
+                };
                 paint();
             },
             onOpenStall: (raw, pasted) => {
@@ -3331,6 +3414,52 @@ export function boot(
     };
 
     /**
+     * What an `?item=` link opens, from the state a load answered with
+     * (D-2026-11-22-03, -04).
+     *
+     * `itemHintAnswer` resolves it against the listings this page read for
+     * this stall (the rows the face itself is found in, withheld tokens out),
+     * never against the chain: exactly one listed token opens its listing
+     * face. Anything else opens nothing, and what the page says about it is
+     * worked out at paint time from the book on screen, never stored here.
+     *
+     * Used up only by a load that read the book (`offers` or `empty`) or by
+     * the face it opened. A failed book, or a stall whose key this page never
+     * learned, leaves it standing, so Retry — the one control those screens
+     * offer — and a waiting address that resolves (`tryResolve` runs a full
+     * `refresh`) answer it then. Nothing opened, so nothing the reader closed
+     * can come back. Two differences from `?pay=`, on purpose: it is answered
+     * from the book alone, so a failure screen is answered at once rather
+     * than after the records walk; and a load that did not read what it is
+     * resolved against does not use it up.
+     *
+     * No live paint answers it: a face opening under a reader who is
+     * browsing the shop is not what a link asked for. A live read moves only
+     * the note (`itemHintAnswer` at paint time).
+     */
+    const applyItemHint = (next: AppState): AppState => {
+        if (next.view.itemHint === undefined || itemHintUsed) {
+            return next;
+        }
+        const answer = itemHintAnswer(next.view);
+        if (answer !== undefined && 'open' in answer) {
+            itemHintUsed = true;
+            return {
+                ...next,
+                view: {
+                    ...next.view,
+                    overlay: { kind: 'item', tokenId: answer.open, rail: 'listings' },
+                },
+            };
+        }
+        const read = next.view.fetch?.kind;
+        if (read === 'offers' || read === 'empty') {
+            itemHintUsed = true;
+        }
+        return next;
+    };
+
+    /**
      * Which rail a stall opens on, decided **once** — on the first definite
      * fetch for that seller — and sticky from then on.
      *
@@ -3340,7 +3469,10 @@ export function boot(
      * the next message, all under a reader mid-sentence.
      *
      * A scanned `?pay=` link names an item on the quote rail, so it opens
-     * there whether or not it matched. Otherwise the quotes win only when the
+     * there whether or not it matched; an `?item=` link names one on the
+     * listings rail, so it opens there, matched or not — the face's back
+     * control returns to that rail, and a note about a listing is a note
+     * about that side. Otherwise the quotes win only when the
      * shop has nothing to browse and the seller has quoted something: a book
      * that **failed** is not a shop with nothing in it — it is a shop this
      * page could not read, and the screen that says so is the listings'.
@@ -3348,6 +3480,9 @@ export function boot(
     const openingShopTab = (view: StallView): ShopTab => {
         if (view.payHint !== undefined) {
             return 'quotes';
+        }
+        if (view.itemHint !== undefined) {
+            return 'listings';
         }
         return view.fetch?.kind === 'empty' && quotedItems(view).length > 0
             ? 'quotes'
@@ -3362,6 +3497,11 @@ export function boot(
      * visit (the critic's fifth pass, 2026-09-24). Every other answer — a
      * `?pay=` link, a book with rows, a book that failed — is decided by the
      * book or the link alone.
+     *
+     * An `?item=` link is not among them, though it opens the listings: over
+     * an empty book with a walk that threw, the side it chose is left
+     * unsettled like any other, and the next load decides again — while the
+     * link stands in the URL, that is the listings again.
      */
     const opensDecisively = (view: StallView): boolean =>
         view.payHint !== undefined || view.fetch?.kind !== 'empty' || recordsKnown(view);
@@ -3541,7 +3681,14 @@ export function boot(
         // those arrive after this paint — judging the hint against the state
         // the failure returned would call the seller's own item unknown. The
         // pending apply asks instead, once it has them.
-        state = next.pendingFacts === undefined ? applyPayHint(loaded) : loaded;
+        //
+        // An `?item=` link is answered from the book alone, which this load
+        // has already read (or failed to), so it is answered here on every
+        // screen. Never beside a `?pay=`: `withUrlParams` carries one or the
+        // other.
+        state = applyItemHint(
+            next.pendingFacts === undefined ? applyPayHint(loaded) : loaded,
+        );
         // Only a definite answer is a read. Our own failures are not, and
         // stamping one tells a shop screen it is current because we
         // successfully failed — the live path guards this and said so, and
