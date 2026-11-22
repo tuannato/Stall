@@ -162,7 +162,7 @@ import {
     broadcastCards,
     broadcastFigure,
     identityOf,
-    listingsInShopOrder,
+    itemHintAnswer,
     quotedItems,
     unreadChosen,
     renderStall,
@@ -885,6 +885,17 @@ export function boot(
      * `?item=`'s twin of the above, and for the same reason: once the reader
      * leaves the listing face the link opened, Back, a tab discard or a
      * wallet hand-off that re-runs the document must not put it back.
+     *
+     * Only the face's own two ways out drop it: its back control and its
+     * cross-link to the other rail's face. Stated, not fixed: leaving by the
+     * door, by opening another stall or by a pin is a `pushState`, so the
+     * entry left behind keeps `?item=` — Back to it in this page answers
+     * nothing (the link is used), but a reload or a discarded tab there opens
+     * the face again. A dock press keeps the face as the overlay (a panel is
+     * not a way out of it), so the param stays with it. And, older than this
+     * and true of every face: a live sell-out hides the face while the overlay
+     * stays `item` and the URL keeps the param, and a relist brings the face
+     * back unasked.
      */
     const dropItemParam = (): void => {
         dropSearchParams([ITEM_PARAM]);
@@ -1729,11 +1740,20 @@ export function boot(
             onOpenItem: (tokenId, rail) => {
                 // The face's cross-link to the other rail leaves the face an
                 // `?item=` link may have opened: from here, a reload is not
-                // that link's to answer.
-                if (state.view.overlay.kind === 'item') {
+                // that link's to answer, and the page has nothing more to
+                // say about it.
+                const leaving = state.view.overlay.kind === 'item';
+                if (leaving) {
                     dropItemParam();
                 }
-                state = { ...state, view: { ...state.view, overlay: { kind: 'item', tokenId, rail } } };
+                state = {
+                    ...state,
+                    view: {
+                        ...state.view,
+                        ...(leaving ? { itemHint: undefined } : {}),
+                        overlay: { kind: 'item', tokenId, rail },
+                    },
+                };
                 paint();
             },
             onItemHow: (open) => {
@@ -1765,10 +1785,18 @@ export function boot(
                 void refresh();
             },
             onCloseSheet: () => {
-                if (state.view.overlay.kind === 'item') {
+                const leaving = state.view.overlay.kind === 'item';
+                if (leaving) {
                     dropItemParam();
                 }
-                state = { ...state, view: { ...state.view, overlay: { kind: 'idle' } } };
+                state = {
+                    ...state,
+                    view: {
+                        ...state.view,
+                        ...(leaving ? { itemHint: undefined } : {}),
+                        overlay: { kind: 'idle' },
+                    },
+                };
                 paint();
             },
             onOpenStall: (raw, pasted) => {
@@ -3386,69 +3414,49 @@ export function boot(
     };
 
     /**
-     * What an `?item=` link opens, from the state the load answered with —
-     * **once per page load**, like `applyPayHint` (D-2026-11-22-03).
+     * What an `?item=` link opens, from the state a load answered with
+     * (D-2026-11-22-03, -04).
      *
-     * Resolved against the **listings this page read** for this stall
-     * (`listingsInShopOrder`, the rows the face itself is found in, withheld
-     * tokens already out), never against the chain. Exactly one match opens
-     * that token's listing face; anything else opens nothing and says which
-     * of four things is true. Three differences from `?pay=`, each on
-     * purpose: the book is all this link is resolved against, so the failure
-     * screens answer at once (there are no listings to wait for; the quotes
-     * walk is not this link's); a read that dropped rows is "could not read",
-     * since the row it could not read may be this one; and two matches get
-     * their own sentence rather than "not listing", which would be false.
+     * `itemHintAnswer` resolves it against the listings this page read for
+     * this stall (the rows the face itself is found in, withheld tokens out),
+     * never against the chain: exactly one listed token opens its listing
+     * face. Anything else opens nothing, and what the page says about it is
+     * worked out at paint time from the book on screen, never stored here.
+     *
+     * Used up only by a load that read the book (`offers` or `empty`) or by
+     * the face it opened. A failed book, or a stall whose key this page never
+     * learned, leaves it standing, so Retry — the one control those screens
+     * offer — and a waiting address that resolves (`tryResolve` runs a full
+     * `refresh`) answer it then. Nothing opened, so nothing the reader closed
+     * can come back. Two differences from `?pay=`, on purpose: it is answered
+     * from the book alone, so a failure screen is answered at once rather
+     * than after the records walk; and a load that did not read what it is
+     * resolved against does not use it up.
+     *
+     * No live paint answers it: a face opening under a reader who is
+     * browsing the shop is not what a link asked for. A live read moves only
+     * the note (`itemHintAnswer` at paint time).
      */
     const applyItemHint = (next: AppState): AppState => {
-        const hint = next.view.itemHint;
-        if (hint === undefined || itemHintUsed) {
+        if (next.view.itemHint === undefined || itemHintUsed) {
             return next;
         }
-        itemHintUsed = true;
-        const matches = listingsInShopOrder(next.view).filter((listing) =>
-            listing.tokenId.startsWith(hint),
-        );
-        if (matches.length === 1) {
-            // The face holds nothing typed, but a sheet does: never swap one
-            // out from under whoever opened it (the table `livePaint` reads).
-            if (holdsLivePaint(settled(next.view))) {
-                return next;
-            }
+        const answer = itemHintAnswer(next.view);
+        if (answer !== undefined && 'open' in answer) {
+            itemHintUsed = true;
             return {
                 ...next,
                 view: {
                     ...next.view,
-                    overlay: { kind: 'item', tokenId: matches[0]!.tokenId, rail: 'listings' },
+                    overlay: { kind: 'item', tokenId: answer.open, rail: 'listings' },
                 },
             };
         }
-        const fetch = next.view.fetch;
-        const book = fetch?.kind === 'offers' ? fetch.offers : [];
-        const withheldHit = book.some(
-            (offer) =>
-                offer.tokenId.startsWith(hint) &&
-                isWithheldToken(offer.tokenId, next.view.tokens.get(offer.tokenId)),
-        );
-        let note: 'unknown' | 'unread' | 'withheld' | 'several';
-        if (matches.length > 1) {
-            note = 'several';
-        } else if (withheldHit) {
-            note = 'withheld';
-        } else if (
-            next.view.route.kind !== 'pubkey' ||
-            fetch === undefined ||
-            !(fetch.kind === 'offers' || fetch.kind === 'empty') ||
-            (fetch.kind === 'offers' && (fetch.dropped ?? 0) > 0)
-        ) {
-            // No pubkey (so no book was asked), a book that failed, or a book
-            // that knows it dropped rows: "not listing" would be our own gap
-            // reported as a fact about the seller (§4).
-            note = 'unread';
-        } else {
-            note = 'unknown';
+        const read = next.view.fetch?.kind;
+        if (read === 'offers' || read === 'empty') {
+            itemHintUsed = true;
         }
-        return { ...next, view: { ...next.view, itemHintNote: note } };
+        return next;
     };
 
     /**
@@ -3487,14 +3495,16 @@ export function boot(
      * hold none of the seller's quotes, and "listings" fixed off it would
      * keep a stall with nothing listed on its empty side for the rest of the
      * visit (the critic's fifth pass, 2026-09-24). Every other answer — a
-     * `?pay=` or `?item=` link, a book with rows, a book that failed — is
-     * decided by the book or the link alone.
+     * `?pay=` link, a book with rows, a book that failed — is decided by the
+     * book or the link alone.
+     *
+     * An `?item=` link is not among them, though it opens the listings: over
+     * an empty book with a walk that threw, the side it chose is left
+     * unsettled like any other, and the next load decides again — while the
+     * link stands in the URL, that is the listings again.
      */
     const opensDecisively = (view: StallView): boolean =>
-        view.payHint !== undefined ||
-        view.itemHint !== undefined ||
-        view.fetch?.kind !== 'empty' ||
-        recordsKnown(view);
+        view.payHint !== undefined || view.fetch?.kind !== 'empty' || recordsKnown(view);
 
     const refresh = async (): Promise<void> => {
         if (stopped) {

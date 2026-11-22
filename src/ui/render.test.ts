@@ -122,6 +122,7 @@ import { ADDR_COPIED_MS,
     overlayMounts,
     describableTokenIds,
     holdsLivePaint,
+    itemHintAnswer,
     qrSvg,
     quoteFigure,
     PAY_PILL_CHARS,
@@ -2793,6 +2794,79 @@ describe('unscannable-link-drops-the-qr-not-the-page', () => {
     });
 });
 
+describe('an-item-link-is-answered-from-the-view-as-it-stands', () => {
+    /**
+     * `itemHintAnswer` is the one reading of an `?item=` link: the app opens
+     * the face from it once, every paint takes the note from it
+     * (D-2026-11-22-04). Held here on the states no screen paints today too
+     * — the opening frame — so the answer stays right if one ever does.
+     */
+    const FIRMA = '0387947fd575db4fb19a3e322f635dec37fd192b5941625b66bc4b2c3008cbf0';
+    const TWIN = `${TOKEN_ID.slice(0, 20)}${'ef'.repeat(22)}`;
+    const second = (tokenId: string, txid: string): StallOffer => ({
+        ...OFFER,
+        outpoint: { txid, outIdx: 0 },
+        tokenId,
+    });
+
+    it('opens the one listed token, counting two offers of it as one', () => {
+        const gift = second(TOKEN_ID, 'ee'.repeat(32));
+        expect(
+            itemHintAnswer(idlePubkey({ itemHint: TOKEN_ID, fetch: { kind: 'offers', offers: [OFFER, gift] } })),
+        ).toEqual({ open: TOKEN_ID });
+    });
+
+    it('says one of five things when it opens nothing, each about what was read', () => {
+        const at = (over: Partial<StallView>) =>
+            itemHintAnswer(idlePubkey({ itemHint: TOKEN_ID.slice(0, 12), ...over }));
+        expect(
+            at({ fetch: { kind: 'offers', offers: [OFFER, second(TWIN, 'ee'.repeat(32))] } }),
+            'two tokens share the prefix',
+        ).toEqual({ note: 'several' });
+        expect(at({ fetch: { kind: 'empty' } })).toEqual({ note: 'unknown' });
+        expect(at({ fetch: { kind: 'offers', offers: [second('aa'.repeat(32), 'ee'.repeat(32))] } })).toEqual({
+            note: 'unknown',
+        });
+        expect(
+            at({ fetch: { kind: 'offers', offers: [second('aa'.repeat(32), 'ee'.repeat(32))], dropped: 2 } }),
+        ).toEqual({ note: 'partial' });
+        expect(at({ fetch: { kind: 'unreachable', triedAtMs: 1, hosts: [] } })).toEqual({ note: 'unread' });
+        expect(
+            itemHintAnswer(
+                idlePubkey({ itemHint: FIRMA.slice(0, 12), fetch: { kind: 'offers', offers: [second(FIRMA, 'ee'.repeat(32))] } }),
+            ),
+        ).toEqual({ note: 'withheld' });
+        expect(
+            itemHintAnswer({ route: { kind: 'unresolvable', address: ADDR }, overlay: { kind: 'idle' }, tokens: new Map(), itemHint: TOKEN_ID }),
+        ).toEqual({ note: 'unread' });
+    });
+
+    it('says nothing with no link, under a face, while opening, and off a stall', () => {
+        expect(itemHintAnswer(idlePubkey({ fetch: { kind: 'empty' } }))).toBeUndefined();
+        expect(
+            itemHintAnswer(
+                idlePubkey({ itemHint: TOKEN_ID, fetch: { kind: 'empty' }, overlay: { kind: 'item', tokenId: TOKEN_ID, rail: 'listings' } }),
+            ),
+            'a face a live sell-out hid',
+        ).toBeUndefined();
+        expect(itemHintAnswer(idlePubkey({ itemHint: TOKEN_ID, fetch: { kind: 'opening' } }))).toBeUndefined();
+        // An address link opens as `unresolved` before anything is read: not
+        // "could not read" until a read has failed.
+        expect(
+            itemHintAnswer({
+                route: { kind: 'unresolved', address: ADDR },
+                fetch: { kind: 'opening' },
+                overlay: { kind: 'idle' },
+                tokens: new Map(),
+                itemHint: TOKEN_ID,
+            }),
+        ).toBeUndefined();
+        expect(
+            itemHintAnswer({ route: { kind: 'home' }, overlay: { kind: 'idle' }, tokens: new Map(), itemHint: TOKEN_ID }),
+        ).toBeUndefined();
+    });
+});
+
 describe('a-shared-link-carries-only-the-params-this-app-honours', () => {
     /**
      * `shareUrl()` passed `location.search` through whole, so a seller who
@@ -4541,9 +4615,11 @@ describe('a-decoration-is-chosen-where-the-look-is', () => {
         // The listing's own face on the fittings stall (`?item=`), never
         // `?pay=`: a decoration is sold as an Agora listing and `?pay=`
         // resolves against quotes alone, so it landed on "does not quote"
-        // (2026-11-22). Pinned by literal, not by the symbol under test.
+        // (2026-11-22). The whole token id, never a prefix a planted
+        // listing could share (D-2026-11-22-04). Pinned by literal, not by
+        // the symbol under test.
         const href = buyOf(root, 'yard', 0)?.getAttribute('href');
-        expect(href).toBe(`${stallPath(copy.FITTINGS_STALL!)}?item=${beetle.tokenId!.slice(0, 12)}`);
+        expect(href).toBe(`${stallPath(copy.FITTINGS_STALL!)}?item=${beetle.tokenId!}`);
         expect(href).toBe(itemLandingUrl(stallPath(copy.FITTINGS_STALL!), beetle.tokenId!));
         expect(href).not.toContain('pay=');
         expect(buyOf(root, 'yard', 0)?.getAttribute('target')).toBe('_blank');
@@ -4740,7 +4816,8 @@ describe('a-decoration-is-chosen-where-the-look-is', () => {
          * `?pay=` for two months, and on the live fittings stall that link
          * opened "This link named an item this stall does not quote" for
          * every decoration, because decorations are sold as listings and
-         * `?pay=` resolves against quotes alone (D-2026-11-22-03).
+         * `?pay=` resolves against quotes alone (D-2026-11-22-03). The whole
+         * token id (D-2026-11-22-04): the book is where strangers plant.
          */
         const root = sheet({ heldTokens: new Set<string>() });
         const bunting = SHIPPED_ATTACHMENTS.find(
@@ -4752,7 +4829,7 @@ describe('a-decoration-is-chosen-where-the-look-is', () => {
         expect(buy, 'the row that is not held carries its own way to buy').not.toBeNull();
         expect(buy!.textContent).toBe(copy.DECOR_ROW_BUY);
         expect(buy!.getAttribute('href')).toBe(
-            `/s/qpngxvfhtjuvehjm7la7m6xlwrw7230tzsl4d3vj8r?item=${bunting.tokenId!.slice(0, 12)}`,
+            `/s/qpngxvfhtjuvehjm7la7m6xlwrw7230tzsl4d3vj8r?item=${bunting.tokenId!}`,
         );
         expect(buy!.getAttribute('rel')).toBe('noopener noreferrer');
     });
@@ -4880,7 +4957,7 @@ describe('a-worn-decoration-says-where-it-came-from', () => {
         // shop's front door, and not `?pay=`, which resolves against quotes
         // alone and answered "does not quote" for every decoration.
         expect(links[0]!.getAttribute('href')).toBe(
-            `${stallPath(copy.FITTINGS_STALL!)}?item=${beetle.tokenId!.slice(0, 12)}`,
+            `${stallPath(copy.FITTINGS_STALL!)}?item=${beetle.tokenId!}`,
         );
         expect(links[0]!.getAttribute('href')).not.toContain('pay=');
         expect(links[0]!.getAttribute('target')).toBe('_blank');

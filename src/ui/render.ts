@@ -2821,11 +2821,14 @@ function offersOf(view: StallView): readonly StallOffer[] {
         : [];
 }
 
-/** Distinct listed tokens this page chose not to paint. */
-function withheldListings(view: StallView): number {
+/** Distinct listed tokens this page chose not to paint, of those whose id starts with `prefix`. */
+function withheldListings(view: StallView, prefix = ''): number {
     const ids = new Set<string>();
     for (const offer of view.fetch?.kind === 'offers' ? view.fetch.offers : []) {
-        if (isWithheldToken(offer.tokenId, view.tokens.get(offer.tokenId))) {
+        if (
+            offer.tokenId.startsWith(prefix) &&
+            isWithheldToken(offer.tokenId, view.tokens.get(offer.tokenId))
+        ) {
             ids.add(offer.tokenId);
         }
     }
@@ -3549,27 +3552,87 @@ function linkNote(view: StallView): HTMLElement | null {
     return payHintNote(view) ?? itemHintNote(view);
 }
 
+/** What an `?item=` link says when it opened no face. */
+export type ItemHintNote = 'unknown' | 'partial' | 'unread' | 'withheld' | 'several';
+
+/**
+ * What an `?item=` link comes to over the view as it stands: the one
+ * listed token it names (`open`), a sentence (`note`), or nothing to say.
+ *
+ * Worked out from the book on screen and never stored (D-2026-11-22-04):
+ * the app opens the face from it once, when the load answers, and every
+ * paint asks it again for the note — so a live relist that puts the item
+ * on the shelf takes "not listing" away, and a later whole read takes
+ * "could not read" away, where a stored note stayed false under both.
+ *
+ * Resolved against `listingsInShopOrder` — the rows the face itself is
+ * found in, withheld tokens out — by distinct TOKEN: two offers of one
+ * token, the seller's and a stranger's gift, are one listing and one face.
+ * Silent while any face is up (the link's or one the reader opened, or one
+ * a live sell-out hid under an `item` overlay) and while the stall is still
+ * opening — an address route opens as `unresolved`, so that test comes
+ * first, or the answer over an opening frame would be "could not read". (No
+ * opening screen paints the note today; the order is held on this function
+ * by `an-item-link-is-answered-from-the-view-as-it-stands`.)
+ */
+export function itemHintAnswer(
+    view: StallView,
+): { open: string } | { note: ItemHintNote } | undefined {
+    const hint = view.itemHint;
+    const fetch = view.fetch;
+    if (hint === undefined || view.overlay.kind === 'item' || fetch?.kind === 'opening') {
+        return undefined;
+    }
+    const route = view.route.kind;
+    if (route === 'unresolved' || route === 'unresolvable') {
+        // No key, so no book was asked: our gap, never the seller's absence.
+        return { note: 'unread' };
+    }
+    // The door and an unreadable link carry no book and are no stall.
+    if (fetch === undefined) {
+        return undefined;
+    }
+    const named = new Set(
+        listingsInShopOrder(view)
+            .map((listing) => listing.tokenId)
+            .filter((tokenId) => tokenId.startsWith(hint)),
+    );
+    if (named.size === 1) {
+        return { open: [...named][0]! };
+    }
+    if (named.size > 1) {
+        return { note: 'several' };
+    }
+    if (withheldListings(view, hint) > 0) {
+        return { note: 'withheld' };
+    }
+    if (fetch.kind === 'empty') {
+        return { note: 'unknown' };
+    }
+    if (fetch.kind === 'offers') {
+        return { note: (fetch.dropped ?? 0) > 0 ? 'partial' : 'unknown' };
+    }
+    return { note: 'unread' };
+}
+
 /**
  * An `?item=` link that opened no listing face. Its own sentences and its own
  * role: the quote rail's note says "does not quote", which is false of a
  * listing and was what every decoration's buy link printed until 2026-11-22.
  */
 function itemHintNote(view: StallView): HTMLElement | null {
-    const kind = view.itemHintNote;
-    if (kind === undefined) {
+    const answer = itemHintAnswer(view);
+    if (answer === undefined || !('note' in answer)) {
         return null;
     }
-    const note = el(
-        'p',
-        'note',
-        kind === 'unknown'
-            ? copy.ITEM_HINT_UNKNOWN
-            : kind === 'withheld'
-              ? copy.ITEM_HINT_WITHHELD
-              : kind === 'several'
-                ? copy.ITEM_HINT_SEVERAL
-                : copy.ITEM_HINT_UNREAD,
-    );
+    const sentence: Record<ItemHintNote, string> = {
+        unknown: copy.ITEM_HINT_UNKNOWN,
+        partial: copy.ITEM_HINT_PARTIAL,
+        unread: copy.ITEM_HINT_UNREAD,
+        withheld: copy.ITEM_HINT_WITHHELD,
+        several: copy.ITEM_HINT_SEVERAL,
+    };
+    const note = el('p', 'note', sentence[answer.note]);
     note.setAttribute('data-role', 'item-hint-note');
     return note;
 }

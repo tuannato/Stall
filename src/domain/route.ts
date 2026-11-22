@@ -176,11 +176,11 @@ const PAY_PARAM_RE = new RegExp(
  * `parseBroadcastParams` and read where `?m=` is read.
  */
 export function parsePayParam(search: string): string | undefined {
-    return prefixParam(search, PAY_PARAM);
+    return prefixParam(search, PAY_PARAM, PAY_PARAM_RE);
 }
 
 /** One parse for both landing params: a bounded lower-case hex prefix, or nothing. */
-function prefixParam(search: string, key: string): string | undefined {
+function prefixParam(search: string, key: string, shape: RegExp): string | undefined {
     let params: URLSearchParams;
     try {
         params = new URLSearchParams(search);
@@ -191,7 +191,7 @@ function prefixParam(search: string, key: string): string | undefined {
     if (raw === null || raw.length > MAX_PAY_PARAM_CHARS) {
         return undefined;
     }
-    return PAY_PARAM_RE.test(raw) ? raw : undefined;
+    return shape.test(raw) ? raw : undefined;
 }
 
 /**
@@ -207,11 +207,11 @@ function prefixParam(search: string, key: string): string | undefined {
  * the page that explains it, with the Pay control on it.
  */
 export function payLandingUrl(base: string, tokenId: string): string | undefined {
-    return landingUrl(base, tokenId, PAY_PARAM);
+    return landingUrl(base, tokenId, PAY_PARAM, PAY_PARAM_PREFIX);
 }
 
-/** One writer for both landing links: the base, the key and `PAY_PARAM_PREFIX` hex. */
-function landingUrl(base: string, tokenId: string, key: string): string | undefined {
+/** One writer for both landing links: the base, the key and the first `chars` hex. */
+function landingUrl(base: string, tokenId: string, key: string, chars: number): string | undefined {
     if (typeof base !== 'string' || base === '') {
         return undefined;
     }
@@ -219,7 +219,7 @@ function landingUrl(base: string, tokenId: string, key: string): string | undefi
     if (!/^[0-9a-f]{64}$/.test(id)) {
         return undefined;
     }
-    return `${base}?${key}=${id.slice(0, PAY_PARAM_PREFIX)}`;
+    return `${base}?${key}=${id.slice(0, chars)}`;
 }
 
 /**
@@ -227,34 +227,58 @@ function landingUrl(base: string, tokenId: string, key: string): string | undefi
  * (2026-11-22, D-2026-11-22-03).
  *
  * `?pay=` resolves against the seller's quotes alone, and a token sold as an
- * Agora listing is not a quote: every decoration's "Get one" link pointed at
- * the fittings stall with `?pay=` and landed on "this stall does not quote".
- * This names the listing instead, and the page opens that token's listing
- * face, the way `?pay=` opens a quote's pay sheet.
+ * Agora listing is not a quote: every decoration's "Buy it" and Wearing link
+ * pointed at the fittings stall with `?pay=` and landed on "this stall does
+ * not quote". This names the listing instead, and the page opens that
+ * token's listing face, the way `?pay=` opens a quote's pay sheet.
  *
- * The same value as `?pay=`'s, for the same reasons: a prefix of a token id,
- * lower-case hex, `MIN_PAY_PARAM_CHARS`–`MAX_PAY_PARAM_CHARS`, compared
- * against listings this page already read and never sent anywhere. One name,
- * because the close deletes exactly what this parse reads.
+ * What the face adds over linking to Cashtab's action-less token page, which
+ * §2 prescribes for buying and which the face's own Buy control still opens:
+ * the buyer first sees THIS stall's own covenant figure, its stock and the
+ * two Cashtab lines, on the stall that sells it. Never `action=BUY`, which
+ * takes the cheapest offer of the token and can sell another maker's.
  *
- * Never Cashtab's token page and never `action=BUY`: that page lists every
- * maker's offers of the token, and the deep link takes the cheapest of them
- * (§2), so on a per-seller stall either can sell someone else's tokens.
+ * The value is resolved against listings this page already read and never
+ * sent anywhere, so it is bounded and lower-case hex like `?pay=`'s; one
+ * name, because the close deletes exactly what this parse reads.
  */
 export const ITEM_PARAM = 'item';
 
+/**
+ * The parse's floor: twelve hex, the width every other landing link of this
+ * app writes (`PAY_PARAM_PREFIX`), for a prefix someone types or copies by
+ * hand. `?pay=` accepts eight so that a memo's own four-byte prefix pastes
+ * back into a link; no memo names a listing, so that reason is `?pay=`'s
+ * alone. Pinned by value beside `PAY_PARAM_PREFIX`, and not one number with
+ * it: the writer's width may move on a decision about links, the floor only
+ * on one about this parse.
+ */
+export const MIN_ITEM_PARAM_CHARS = 12;
+
+const ITEM_PARAM_RE = new RegExp(
+    `^[0-9a-f]{${MIN_ITEM_PARAM_CHARS},${MAX_PAY_PARAM_CHARS}}$`,
+);
+
 /** The listing a link named, or nothing. Pure and no-throw, like `parsePayParam`. */
 export function parseItemParam(search: string): string | undefined {
-    return prefixParam(search, ITEM_PARAM);
+    return prefixParam(search, ITEM_PARAM, ITEM_PARAM_RE);
 }
 
 /**
- * A link to this stall's page at one listing: `?item=` and the first
- * `PAY_PARAM_PREFIX` hex of the token id. The base is handed in, as
- * `payLandingUrl`'s is.
+ * A link to this stall's page at one listing: `?item=` and the **whole**
+ * token id. The base is handed in, as `payLandingUrl`'s is.
+ *
+ * Whole, where `?pay=` writes twelve hex, because the two resolve against
+ * different things: `?pay=` against records the stall signed, which no
+ * stranger can add to, and `?item=` against the agora book, where anyone can
+ * plant a listing in any stall's group (§10's gift listing). A prefix is a
+ * match a stranger can grind for — 48 bits — and then the link opens THEIR
+ * token's face when the seller's has sold out, or "several" while both stand.
+ * A 64-hex prefix is the token id itself, so neither can happen. These links
+ * are hrefs, not printed codes, so the length costs no QR modules.
  */
 export function itemLandingUrl(base: string, tokenId: string): string | undefined {
-    return landingUrl(base, tokenId, ITEM_PARAM);
+    return landingUrl(base, tokenId, ITEM_PARAM, 64);
 }
 
 /** No accepted value is longer than `lower-third` / `transparent` / `listings`. */

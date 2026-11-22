@@ -49,6 +49,7 @@ import {
     OPEN_ANOTHER_STALL,
     OPENING_BODY,
     ITEM_BACK_LISTINGS,
+    ITEM_HINT_PARTIAL,
     ITEM_HINT_SEVERAL,
     ITEM_HINT_UNKNOWN,
     ITEM_HINT_UNREAD,
@@ -1901,7 +1902,7 @@ describe('the-ticker-pages-at-the-wrap-and-turns-the-rail-there', () => {
 /*
  * The `?item=` landing (D-2026-11-22-03): a link that names a LISTING by a
  * prefix of its token id and opens that token's listing face. Every
- * decoration's "Get one" and Wearing link used `?pay=`, which resolves
+ * decoration's "Buy it" and Wearing link used `?pay=`, which resolves
  * against quotes alone, and a decoration is sold as an Agora listing: on
  * the live fittings stall each one landed on "does not quote".
  */
@@ -1934,11 +1935,13 @@ describe('an-item-hint-opens-the-listing-face-for-exactly-one-listing', () => {
         expect(root.querySelector('[data-role="pay"]')).toBeNull();
     });
 
-    it('opens it from an eight-hex prefix too, the floor the parse accepts', async () => {
-        const root = document.createElement('div');
-        boot(root, async () => listedQuotedStall({ prices: new Map(), itemHint: QUOTED.slice(0, 8) }));
-        await flush();
-        expect(itemFace(root)).not.toBeNull();
+    it('opens it from the whole token id a Stall link writes, and from a twelve-hex prefix', async () => {
+        for (const itemHint of [QUOTED, QUOTED.slice(0, 12)]) {
+            const root = document.createElement('div');
+            boot(root, async () => listedQuotedStall({ prices: new Map(), itemHint }));
+            await flush();
+            expect(itemFace(root), itemHint).not.toBeNull();
+        }
     });
 });
 
@@ -2027,12 +2030,13 @@ describe('an-item-hint-over-a-book-this-page-did-not-read-says-so', () => {
         expect(itemNote(root)).toBe(ITEM_HINT_UNREAD);
     });
 
-    it('says it could not read when the book dropped rows, and opens a listing it did read', async () => {
+    it('says it could not read all of them when the book dropped rows, and opens a listing it did read', async () => {
         const dropped = { kind: 'offers' as const, offers: [QUOTED_OFFER], dropped: 1 };
         const miss = document.createElement('div');
         boot(miss, async () => quotedStall({ fetch: dropped, prices: new Map(), itemHint: 'ab'.repeat(6) }));
         await flush();
-        expect(itemNote(miss)).toBe(ITEM_HINT_UNREAD);
+        // The page did read the listings, just not all of them.
+        expect(itemNote(miss)).toBe(ITEM_HINT_PARTIAL);
 
         const hit = document.createElement('div');
         boot(hit, async () => quotedStall({ fetch: dropped, prices: new Map(), itemHint: QUOTED.slice(0, 12) }));
@@ -2041,20 +2045,140 @@ describe('an-item-hint-over-a-book-this-page-did-not-read-says-so', () => {
         expect(itemNote(hit)).toBeUndefined();
     });
 
-    it('says the same on a route that never resolved', async () => {
+    it('says the same on a route that never resolved, and on one whose walk stopped early', async () => {
+        // `unresolvable` (never spent: the first-stall screen) and
+        // `unresolved` (our page cap: `paintStoppedLooking`) both lack a key.
+        for (const route of [
+            { kind: 'unresolvable' as const, address: ADDR },
+            { kind: 'unresolved' as const, address: ADDR },
+        ]) {
+            const root = document.createElement('div');
+            boot(root, async () => ({
+                view: {
+                    route,
+                    overlay: { kind: 'idle' as const },
+                    address: ADDR,
+                    tokens: new Map(),
+                    itemHint: QUOTED.slice(0, 12),
+                },
+                offers: [],
+            }));
+            await flush();
+            expect(itemNote(root), route.kind).toBe(ITEM_HINT_UNREAD);
+        }
+    });
+});
+
+describe('an-item-link-says-nothing-while-the-stall-is-opening', () => {
+    /**
+     * The opening frame is painted before anything is read. An address route
+     * opens as `unresolved`, which is also the route of a walk that stopped
+     * early — so "could not read" would be said on every opening frame of an
+     * address link unless `opening` is asked first.
+     */
+    it('paints no note on the opening frame, for a pubkey link and for an address link', async () => {
+        for (const path of [stallPath(PK), stallPath(ADDR)]) {
+            window.history.replaceState(null, '', `${path}?item=${QUOTED}`);
+            const root = document.createElement('div');
+            boot(root, () => new Promise<AppState>(() => {}));
+            await flush();
+            expect(root.textContent, path).toContain(OPENING_BODY);
+            expect(itemNote(root), path).toBeUndefined();
+        }
+    });
+});
+
+describe('a-retry-after-an-unread-item-link-answers-it', () => {
+    /**
+     * A failure screen offers one control, Retry, and an unread answer used
+     * to use the link up: the book came back with the listing in it and no
+     * face opened (the critic's T7). Only a read book, or the face, uses it
+     * up now; nothing was opened, so nothing the reader closed comes back.
+     */
+    it('opens the face once Retry reads the book', async () => {
+        let loads = 0;
         const root = document.createElement('div');
-        boot(root, async () => ({
-            view: {
-                route: { kind: 'unresolvable' as const, address: ADDR },
-                overlay: { kind: 'idle' as const },
-                address: ADDR,
-                tokens: new Map(),
-                itemHint: QUOTED.slice(0, 12),
-            },
-            offers: [],
-        }));
+        boot(root, async () => {
+            loads += 1;
+            return loads === 1
+                ? listedQuotedStall({
+                      prices: new Map(),
+                      fetch: { kind: 'unreachable', triedAtMs: 1, hosts: [] },
+                      itemHint: QUOTED,
+                  })
+                : listedQuotedStall({ prices: new Map(), itemHint: QUOTED });
+        });
         await flush();
         expect(itemNote(root)).toBe(ITEM_HINT_UNREAD);
+        (root.querySelector('[data-role="retry"]') as HTMLButtonElement).click();
+        await flush();
+        expect(loads).toBe(2);
+        expect(itemFace(root)).not.toBeNull();
+        expect(itemNote(root)).toBeUndefined();
+    });
+
+    it('opens it once a waiting address resolves, which is a full load', async () => {
+        let loads = 0;
+        const root = document.createElement('div');
+        boot(root, async () => {
+            loads += 1;
+            return loads === 1
+                ? {
+                      view: {
+                          route: { kind: 'unresolvable' as const, address: ADDR },
+                          overlay: { kind: 'idle' as const },
+                          address: ADDR,
+                          tokens: new Map(),
+                          itemHint: QUOTED,
+                      },
+                      offers: [],
+                  }
+                : listedQuotedStall({ prices: new Map(), itemHint: QUOTED });
+        });
+        await flush();
+        expect(itemNote(root)).toBe(ITEM_HINT_UNREAD);
+        // `tryResolve` answers a resolve with `refresh()`; a popstate is the
+        // same full load from outside.
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        await flush();
+        expect(itemFace(root)).not.toBeNull();
+    });
+
+    it('stays used up after a load that read the book, so a Retry does not reopen', async () => {
+        let loads = 0;
+        const root = document.createElement('div');
+        boot(root, async () => {
+            loads += 1;
+            // First the book holds nothing of that name; the second load
+            // holds it. A read book used the link: the second load opens
+            // nothing, and the note follows the book that is on screen.
+            return loads === 1
+                ? quotedStall({ prices: new Map(), itemHint: QUOTED })
+                : listedQuotedStall({ prices: new Map(), itemHint: QUOTED });
+        });
+        await flush();
+        expect(itemNote(root)).toBe(ITEM_HINT_UNKNOWN);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        await flush();
+        expect(itemFace(root)).toBeNull();
+        expect(itemNote(root), 'the listing is on the shelf now').toBeUndefined();
+    });
+});
+
+describe('an-item-note-is-silent-while-a-face-is-up', () => {
+    it('hides the note under a face the reader opened, and the link goes with that face', async () => {
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?item=${'ab'.repeat(32)}`);
+        const root = document.createElement('div');
+        boot(root, async () => listedQuotedStall({ prices: new Map(), itemHint: 'ab'.repeat(32) }));
+        await flush();
+        expect(itemNote(root)).toBe(ITEM_HINT_UNKNOWN);
+        (root.querySelector('.item-head') as HTMLButtonElement).click();
+        expect(itemFace(root)).not.toBeNull();
+        expect(itemNote(root)).toBeUndefined();
+        (root.querySelector('[data-role="item-back"]') as HTMLButtonElement).click();
+        // Leaving any face takes the link off: it was answered.
+        expect(itemNote(root)).toBeUndefined();
+        expect(new URL(window.location.href).searchParams.get('item')).toBeNull();
     });
 });
 
