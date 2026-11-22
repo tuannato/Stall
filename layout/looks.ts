@@ -45,6 +45,7 @@ import {
 import type { StallView } from '../src/domain/state';
 import {
     DEFAULT_THEME_ID,
+    FREE_PRIVATE_LOOK_IDS,
     PAID_LOOK_IDS,
     SHIPPED_THEMES,
     WORKSHOP_THEME_ID,
@@ -262,7 +263,12 @@ export function flagsOf(rows: readonly ShippedAttachment[]): number {
  * - **A shipped or harness look rides the record**: `recordTheme` is the
  *   look, `worn` its rows, as the app writes them for a stall whose record
  *   names it.
- * - **A carried private look rides the try-on** (8e2): `previewLook` names
+ * - **A carried FREE private look rides the record too** (step 9a-2, ids in
+ *   `FREE_PRIVATE_LOOK_IDS`; none today, the fixture is paid): production
+ *   paints it from a record through the gate, so the harness does, with its
+ *   sheet as the loader holds it. Its try-on is still painted on the name
+ *   sheet (`showLook`), so a free look is measured both ways.
+ * - **A carried paid private look rides the try-on** (8e2): `previewLook` names
  *   it with the flags that wear `worn` — the road the app paints a paid look
  *   on with no licence (the harness's licence only asks the gate,
  *   `HARNESS_LICENCE`) — `worn` is the try-on's own rows for
@@ -284,6 +290,15 @@ export function flagsOf(rows: readonly ShippedAttachment[]): number {
 export function paintView(base: StallView, look: Look, worn: readonly ShippedAttachment[]): StallView {
     if (look.carried !== 'private') {
         return { ...base, recordTheme: look.theme, worn };
+    }
+    if (FREE_PRIVATE_LOOK_IDS.includes(look.id)) {
+        // A free carried look is painted the way production paints it: a
+        // record names it and the gate hands it its own row (step 9a-2,
+        // STEP-9-PLAN §9, the critic's P3-13). Its sheet is where the
+        // loader holds it, like the try-on's, so a sheet not ready is held
+        // back by the renderer and the class audit refuses the paint.
+        const own = look.sheetUrl === undefined ? undefined : lookSheetState(look.sheetUrl);
+        return { ...base, recordTheme: look.theme, worn, lookSheets: new Map([[look.id, own ?? 'pending']]) };
     }
     const flags = flagsOf(worn);
     const tried = wornForLook(look.id, flags);
