@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,6 +12,8 @@ import {
     ARTIFACT_TAR,
     CARRIED_CONFIG_SCOPES,
     PACK_ALLOW_PROGRAM,
+    PACK_CANARY_IDS,
+    PACK_INDEX_PROGRAM,
     PACK_SCRIPT,
     PIN_SCRIPT,
     SAME_CONFIG_KEYS,
@@ -176,16 +179,21 @@ function pinAsCanaryCommit(commit) {
     return PIN_SCRIPT.replace(CANARY_COMMIT, commit);
 }
 
+/** The sha-256 of the text `withoutServedChecks` removes: the index and served-art checks, read by hand when it moves. */
+const SERVED_SLICE_SHA256 = '8c2211d80417e36afb40dedd3eec244520ccf32a185f8ed96a461f6657e06dda';
+
 /**
  * `script` without the 9a-1 index and served-art checks (from the read of the
  * index through the unnamed-files refusal): the allow-list and the slug belt
  * alone, which the older cases in this file are about.
  */
 function withoutServedChecks(script) {
-    const start = script.indexOf('index="$(git');
+    const start = script.indexOf('[ "$(git --no-replace-objects -C looks cat-file blob "$PIN:index.json"');
     const mark = '[ "$unnamed" = 0 ]';
     const end = script.indexOf('\n', script.indexOf(mark));
     assert.ok(start > 0 && end > start);
+    // The removed slice is pinned by its text (the re-check's answer 3): a check added between the markers must be reviewed here, not dropped from every corpus run.
+    assert.equal(createHash('sha256').update(script.slice(start, end + 1)).digest('hex'), SERVED_SLICE_SHA256, 'the served-checks slice changed: re-pin it after reading what it now holds');
     return script.slice(0, start) + script.slice(end + 1);
 }
 
@@ -1616,22 +1624,33 @@ const ROADS = [
 ];
 
 /** The critic's index plants (P2-2): an edit of the canary's `index.json` each, refused by the pack after 9b and by pinLineFor. */
+const ALLOW_LINE = /the index holds a key, a value or a token this road does not carry/;
 const INDEX_PLANTS = [
-    ['C: a budgetReason in the index', (index) => index.replace('"paid": true', '"paid": true, "budgetReason": "a private reason"')],
-    ['D: an index naming a draft with no directory', (index) => index.replace(/\]\s*}\s*$/, ', { "id": 252, "slug": "secret-next", "cls": "t-secret-next", "stage": "preview", "paid": true }] }')],
-    ['E: the packed slug re-pointed to an unlisted id', (index) => index.replace('"id": 4,', '"id": 5,')],
-    ['a slug the road does not carry, the directory kept', (index) => index.replace('"slug": "canary"', '"slug": "canary-x"')],
-    ['a second "id" token the matcher cannot read', (index) => index.replace('"paid": true', '"paid": true, "id": "4"')],
-    ['a non-ASCII byte in the index', (index) => index.replace('"paid": true', '"paid": true, "note": "\u00e9"')],
-    ['a backslash in the index', (index) => index.replace('"paid": true', '"paid": true, "note": "a\\\\b"')],
-    ['a tab in the index', (index) => index.replace('"paid": true', '"paid": true,\t"note": "x"')],
+    ['C: a budgetReason in the index', (index) => index.replace('"paid": true', '"paid": true, "budgetReason": "a private reason"'), ALLOW_LINE],
+    ['D: an index naming a draft with no directory', (index) => index.replace(/\]\s*}\s*$/, ', { "id": 252, "slug": "secret-next", "cls": "t-secret-next", "stage": "preview", "paid": true }] }'), ALLOW_LINE],
+    ['E: the packed slug re-pointed to an unlisted id', (index) => index.replace('"id": 4,', '"id": 5,'), ALLOW_LINE],
+    ['F: an id written 4e1, which JSON reads as 40', (index) => index.replace('"id": 4,', '"id": 4e1,'), ALLOW_LINE],
+    ['G: an unknown key carrying free text', (index) => index.replace('"paid": true', '"paid": true, "note": "next look is a koi pond"'), ALLOW_LINE],
+    ['H: the class renamed to a draft’s', (index) => index.replace('"cls": "t-canary"', '"cls": "t-secret-next"'), ALLOW_LINE],
+    ['I: a NUL byte in the index', (index) => index.replace('"paid": true', '"paid": true\u0000'), /the index holds a byte outside printable ASCII/],
+    ['a slug the road does not carry, the directory kept', (index) => index.replace('"slug": "canary"', '"slug": "canary-x"'), ALLOW_LINE],
+    ['an id written as a string', (index) => index.replace('"id": 4,', '"id": "4",'), ALLOW_LINE],
+    ['a bare word after a key that takes none', (index) => index.replace('"paid": true', '"paid": true, "stage": false'), ALLOW_LINE],
+    ['a non-ASCII byte in the index', (index) => index.replace('"paid": true', '"paid": true, "note": "\u00e9"'), /the index holds a byte outside printable ASCII/],
+    ['a backslash in the index', (index) => index.replace('"paid": true', '"paid": true, "note": "a\\\\b"'), /the index holds a backslash/],
+    ['a tab in the index', (index) => index.replace('"paid": true', '"paid": true,\t"note": "x"'), /the index holds a byte outside printable ASCII/],
 ];
 
 /** Art files a look does not serve (P2-1): added to the canary, whether the pack refuses it, and pinLineFor's sentence. */
+const NOT_REFERENCED = /art files are not referenced by their look's sheet/;
+const withSheet = (add) => (path, contents) => (path === 'canary/sheet.css' ? `${contents}\n${add}\n` : contents);
 const ART_PLANTS = [
-    ['an SVG no sheet rule names', { 'canary/art/next-look-motif.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n' }, true, /next-look-motif\.svg: a file its sheet does not name/],
-    ['a face no sheet rule or fonts.json names', { 'canary/art/next-look-face.woff2': 'x' }, true, /next-look-face\.woff2: a face its sheet and its fonts.json do not both name/],
-    ['a licence fonts.json does not name', { 'canary/art/LICENSE-OFL-other.txt': 'x\n' }, false, /LICENSE-OFL-other\.txt: a licence fonts.json does not name/],
+    ['an SVG no sheet rule names', { 'canary/art/next-look-motif.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n' }, undefined, true, /next-look-motif\.svg: a file its sheet does not name/],
+    ['a face no sheet rule or fonts.json names', { 'canary/art/next-look-face.woff2': 'x' }, undefined, true, /next-look-face\.woff2: a face its sheet and its fonts.json do not both name/],
+    ['a licence fonts.json does not name', { 'canary/art/LICENSE-OFL-other.txt': 'x\n' }, undefined, false, /LICENSE-OFL-other\.txt: a licence fonts.json does not name/],
+    ['J: a name only in a comment, no url()', { 'canary/art/next-j.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n' }, withSheet('/* next look: art/next-j.svg */'), true, /next-j\.svg: a file its sheet does not name/],
+    ['K: a url() to another directory ending in the name', { 'canary/art/next-k.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n' }, withSheet('.x { background-image: url(./bigart/next-k.svg); }'), true, /next-k\.svg: a file its sheet does not name/],
+    ['J2: a commented-out url() (the pack cannot see comments)', { 'canary/art/next-j2.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n' }, withSheet('/* .x { background-image: url(art/next-j2.svg); } */'), false, /next-j2\.svg: a file its sheet does not name/],
 ];
 
 /*
@@ -1687,7 +1706,7 @@ describe('a-pin-carries-only-released-or-listed-looks', () => {
         assert.deepEqual(beltProblems({ entries: [entry()], dirs, released: [0x04] }), [], 'a release: the released look');
         // A listed draft needs its id listed and its slug packed.
         const draft = entry({ id: 0xfc, slug: 'draft', cls: 't-draft-look', stage: 'preview' });
-        assert.deepEqual(beltProblems({ entries: [entry(), draft], dirs: ['canary', 'draft'], released: [0x04], preview: [0xfc], packedSlugs: ['canary', 'draft'] }), []);
+        assert.deepEqual(beltProblems({ entries: [entry(), draft], dirs: ['canary', 'draft'], released: [0x04], preview: [0xfc], packedSlugs: ['canary', 'draft'], packedClasses: ['t-canary', 't-draft-look'] }), []);
     });
 
     it('refuses, with a sentence each: an unlisted id, an unpacked slug, a directory no entry names, a budgetReason', () => {
@@ -1696,10 +1715,11 @@ describe('a-pin-carries-only-released-or-listed-looks', () => {
         assert.deepEqual(problems, [
             'the index names draft at 0xfc, an id in neither RELEASED_LOOK_IDS nor PREVIEW_LOOK_IDS: a pin carries only released or listed looks',
             'the index names draft, which PACKED_SLUGS does not — the pack carries only canary',
+            'the index gives draft the class t-draft-look, which PACKED_CLASSES does not name — the pack carries only t-canary',
             'draft/: a look directory PACKED_SLUGS does not name — the pack carries only canary',
         ]);
         // The id is listed but the slug is not packed, and a packed slug whose directory is not named by an admitted entry.
-        assert.equal(beltProblems({ entries: [entry(), draft], dirs: ['canary', 'draft'], released: [0x04], preview: [0xfc] }).length, 2);
+        assert.equal(beltProblems({ entries: [entry(), draft], dirs: ['canary', 'draft'], released: [0x04], preview: [0xfc] }).length, 3);
         assert.deepEqual(beltProblems({ entries: [entry()], dirs: ['canary', 'draft'], released: [0x04], packedSlugs: ['canary', 'draft'] }), ['draft/: a look directory no admitted index entry names: a pin carries only released or listed looks']);
         assert.match(beltProblems({ entries: [entry({ budgetReason: 'a private reason' })], dirs: ['canary'], released: [0x04] })[0], /carries a budgetReason, a private sentence that must not travel/);
         // Before a release the canary's id stands alone: another id is refused too.
@@ -1741,7 +1761,7 @@ describe('a-pin-carries-only-released-or-listed-looks', () => {
      * (`asCanary`: its one tree literal replaced), by a count and no name; the
      * canary itself passes the pack with its real literal.
      */
-    for (const [name, edit] of INDEX_PLANTS) {
+    for (const [name, edit, line] of INDEX_PLANTS) {
         it(`refuses, at the pack after 9b and at pinLineFor, ${name}`, async () => {
             const looks = plantCanary((path, contents) => (path === 'index.json' ? edit(contents) : contents));
             const work = scratchDir('work');
@@ -1750,7 +1770,8 @@ describe('a-pin-carries-only-released-or-listed-looks', () => {
             const tree = packedTreeOf({ dir: looks.dir, commit: head, env: looks.env });
             const step = pack(work, { pin: head, tree });
             assert.notEqual(step.status, 0, `${name}: packed (${step.stderr.trim()})`);
-            assert.ok(!existsSync(step.artifact) && !/secret-next|private reason/.test(step.stderr), `${name}: written or named`);
+            assert.match(step.stderr, line, `${name}: refused for another reason`);
+            assert.ok(!existsSync(step.artifact) && !/secret-next|private reason|koi/.test(step.stderr), `${name}: written or named`);
             await assert.rejects(pinOf(looks), /.+/, name);
         });
     }
@@ -1760,6 +1781,19 @@ describe('a-pin-carries-only-released-or-listed-looks', () => {
         const step = pack(work, { pin: head, tree, script: PACK_SCRIPT });
         assert.equal(step.status, 0, step.stderr);
         assert.deepEqual([...PACKED_RELEASED_IDS], [...facts.released], 'the-pack-index-ids-are-the-public-lists: the release commit changes both');
+    });
+
+    /* The art loop reads a list the shell holds in a variable, so a failing `git ls-tree` stops the job (the re-check's P3-5): a stub git that fails that call alone. */
+    it('stops the job when git cannot list the tree for the art check', () => {
+        const { work, head, tree } = cloneToWork(plantCanary());
+        const stub = scratchDir('stub');
+        const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+        writeFileSync(join(stub, 'git'), `#!/bin/bash\nfor a in "$@"; do [ "$a" = --name-only ] && exit 3; done\nexec ${real} "$@"\n`);
+        chmodSync(join(stub, 'git'), 0o755);
+        const step = pack(work, { pin: head, tree, script: PACK_SCRIPT, env: { PATH: `${stub}:${process.env.PATH}` } });
+        assert.notEqual(step.status, 0, 'packed with a failing ls-tree');
+        assert.ok(!existsSync(step.artifact));
+        assert.equal(pack(work, { pin: head, tree, script: PACK_SCRIPT }).status, 0, 'the same pack without the stub packs');
     });
 
     it('is not asked of today’s pin: the canary pins as it did', async () => {
@@ -1776,6 +1810,19 @@ describe('a-pin-carries-only-released-or-listed-looks', () => {
  * holds every non-licence file to the sheet (its shell twin) — a licence is
  * `pinLineFor`'s alone.
  */
+describe('the-pack-index-embeds-no-canary-id-once-a-look-is-released', () => {
+    /* The canary's id is part of the canary gate (the re-check's P3-6): once RELEASED_LOOK_IDS names an id, 9b has retired the gate and the pack's index check embeds no canary id of its own. */
+    it('is held empty the day a look is released, and embeds the canary today', async () => {
+        const { released } = await publicLookFacts();
+        if (released.length > 0) {
+            assert.deepEqual([...PACK_CANARY_IDS], [], 'a release retires the canary gate: PACK_CANARY_IDS goes with it');
+        } else {
+            assert.deepEqual([...PACK_CANARY_IDS], [0x04]);
+        }
+        assert.ok(PACK_INDEX_PROGRAM.includes('ids["4"] = 1') === (PACK_CANARY_IDS.includes(4) || [...PACKED_RELEASED_IDS, ...PREVIEW_LOOK_IDS].includes(4)));
+    });
+});
+
 describe('a-pin-carries-no-file-its-look-does-not-serve', () => {
     after(removePlants);
     let facts;
@@ -1783,9 +1830,9 @@ describe('a-pin-carries-no-file-its-look-does-not-serve', () => {
         facts = await publicLookFacts();
     });
     const pinOf = (looks) => pinLineFor({ dir: looks.dir, env: looks.env, canaryCommit: looks.head(), facts: { ...facts, released: [0x04] } });
-    for (const [name, add, packRefuses, why] of ART_PLANTS) {
+    for (const [name, add, edit, packRefuses, why] of ART_PLANTS) {
         it(`refuses ${name}: at pinLineFor, and at the pack where it checks the file`, async () => {
-            const looks = plantCanary(undefined, add);
+            const looks = plantCanary(edit, add);
             await assert.rejects(pinOf(looks), (error) => why.test(error.message), name);
             const work = scratchDir('work');
             execFileSync('git', ['clone', '-q', looks.dir, join(work, 'looks')], { env: looks.env, stdio: 'ignore' });
@@ -1793,7 +1840,8 @@ describe('a-pin-carries-no-file-its-look-does-not-serve', () => {
             const tree = packedTreeOf({ dir: looks.dir, commit: head, env: looks.env });
             const step = pack(work, { pin: head, tree });
             assert.equal(step.status !== 0, packRefuses, `${name}: the pack (${step.stderr.trim()})`);
-            if (packRefuses) assert.ok(!step.stderr.includes('next-look') && !existsSync(step.artifact), `${name}: named or written`);
+            if (packRefuses && /^(J:|K:|an SVG|a face)/.test(name)) assert.match(step.stderr, NOT_REFERENCED, name);
+            if (packRefuses) assert.ok(!step.stderr.includes('next-') && !existsSync(step.artifact), `${name}: named or written`);
         });
     }
 

@@ -78,6 +78,7 @@ import {
     FULL_COMMIT,
     GIT_LOCATION_VARS,
     PACKED_SLUGS,
+    PACKED_CLASSES,
     PREVIEW_LOOK_IDS,
     TRAVELLING_CANARY_ID,
     gitTextAt,
@@ -291,7 +292,7 @@ export function packedTreeOf({ dir, commit, prefix, git, env }) {
  * §13, a stated latent limit). `includedEntries` is untouched: a local
  * preview build and the harness still carry every look a selection names.
  */
-export function beltProblems({ entries, dirs, released, tree, preview = PREVIEW_LOOK_IDS, packedSlugs = PACKED_SLUGS, canaryId = TRAVELLING_CANARY_ID }) {
+export function beltProblems({ entries, dirs, released, tree, preview = PREVIEW_LOOK_IDS, packedSlugs = PACKED_SLUGS, packedClasses = PACKED_CLASSES, canaryId = TRAVELLING_CANARY_ID }) {
     const hex = (id) => `0x${id.toString(16).padStart(2, '0')}`;
     // The canary's id is admitted only for the canary's own packed tree: deleting CANARY_TREE at 9b deletes this clause with it.
     const admittedIds = new Set([...released, ...preview, ...(tree !== undefined && tree === CANARY_TREE ? [canaryId] : [])]);
@@ -305,6 +306,9 @@ export function beltProblems({ entries, dirs, released, tree, preview = PREVIEW_
         }
         if (!packedSlugs.includes(entry.slug)) {
             problems.push(`the index names ${entry.slug}, which PACKED_SLUGS does not — the pack carries only ${packedSlugs.join(', ')}`);
+        }
+        if (typeof entry.cls === 'string' && !packedClasses.includes(entry.cls)) {
+            problems.push(`the index gives ${entry.slug} the class ${entry.cls}, which PACKED_CLASSES does not name — the pack carries only ${packedClasses.join(', ')}`);
         }
         if (entry.budgetReason !== undefined) {
             problems.push(`the index entry for ${entry.slug} carries a budgetReason, a private sentence that must not travel in the artifact: move it to a file the pack leaves out and keep a flag`);

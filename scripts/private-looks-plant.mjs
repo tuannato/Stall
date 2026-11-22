@@ -329,10 +329,10 @@ export function plantCanary(edit = (_path, contents) => contents, add = {}, opti
 
 /**
  * An `edit` for `plantLooks` that moves the fixture's index id (0xfc) to the
- * travelling canary's, 0x04: the plants that stand in for a canary on the
+ * travelling canary's, 0x04, and its class to the canary's (`PACKED_CLASSES`): the plants that stand in for a canary on the
  * deploy road (the pin, the pack) need the id the road admits (step 9a-1).
  */
-export const atTheCanarysId = (path, text) => (path === 'index.json' ? text.replace('"id": 252', '"id": 4') : text);
+export const atTheCanarysId = (path, text) => (path === 'index.json' ? text.replace('"id": 252', '"id": 4').replace(PLANTED_CLASS, 't-canary') : text);
 
 /**
  * The test canary's id: the tracked fixture's own reserved, paid, never

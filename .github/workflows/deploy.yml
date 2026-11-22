@@ -182,53 +182,77 @@ jobs:
             print bad + 0
           }')"
           [ "$refused" = 0 ] || { echo "$refused entries of the pinned tree are not files this road carries (their names are not printed in a public log)" >&2; exit 1; }
+          [ "$(git --no-replace-objects -C looks cat-file blob "$PIN:index.json" | LC_ALL=C tr -d '[:print:]\n' | wc -c | tr -d ' ')" = 0 ] || { echo 'the index holds a byte outside printable ASCII' >&2; exit 1; }
           index="$(git --no-replace-objects -C looks cat-file blob "$PIN:index.json")"
-          [ "$(printf '%s' "$index" | LC_ALL=C tr -d '[:print:]\n' | wc -c | tr -d ' ')" = 0 ] || { echo 'the index holds a byte outside printable ASCII' >&2; exit 1; }
           bs="$(printf '\134')"
           case "$index" in *"$bs"*) echo 'the index holds a backslash' >&2; exit 1;; esac
           badindex="$(printf '%s\n' "$index" | awk 'BEGIN {
+            keys["schema"] = 1; keys["looks"] = 1; keys["id"] = 1; keys["slug"] = 1; keys["cls"] = 1; keys["stage"] = 1; keys["paid"] = 1
             slugs["canary"] = 1
+            classes["t-canary"] = 1
             ids["4"] = 1
           }
           { s = s $0 " " }
           END {
-            bad = 0
-            if (index(s, "budgetReason") > 0) bad++
-            t = s
-            n = gsub(/"slug"/, "&", t)
-            m = 0
-            while (match(t, /"slug"[ ]*:[ ]*"[a-z0-9-]+"/)) {
-              tok = substr(t, RSTART, RLENGTH)
-              t = substr(t, RSTART + RLENGTH)
-              sub(/^"slug"[ ]*:[ ]*"/, "", tok)
-              sub(/"$/, "", tok)
-              if (!(tok in slugs)) bad++
-              m++
+            bad = 0; nid = 0; nslug = 0; key = ""; t = s
+            while (length(t) > 0) {
+              if (match(t, /^[ ]+/)) { t = substr(t, RLENGTH + 1); continue }
+              if (match(t, /^[][{},]/)) { t = substr(t, RLENGTH + 1); continue }
+              if (match(t, /^"[^"]*"/)) {
+                tok = substr(t, 2, RLENGTH - 2)
+                t = substr(t, RLENGTH + 1)
+                if (match(t, /^[ ]*:/)) {
+                  t = substr(t, RLENGTH + 1)
+                  key = tok
+                  if (!(key in keys)) bad++
+                } else if (key == "slug") {
+                  nslug++
+                  if (!(tok in slugs)) bad++
+                } else if (key == "cls") {
+                  if (!(tok in classes)) bad++
+                } else if (key == "stage") {
+                  if (tok != "preview" && tok != "release") bad++
+                } else {
+                  bad++
+                }
+                continue
+              }
+              if (match(t, /^[0-9]+/)) {
+                tok = substr(t, 1, RLENGTH)
+                t = substr(t, RLENGTH + 1)
+                if (!match(t, /^[ ]*[],}]/)) bad++
+                if (key == "id") {
+                  nid++
+                  if (!(tok in ids)) bad++
+                } else if (key != "schema") {
+                  bad++
+                }
+                continue
+              }
+              if (match(t, /^(true|false)/)) {
+                t = substr(t, RLENGTH + 1)
+                if (!match(t, /^[ ]*[],}]/) || key != "paid") bad++
+                continue
+              }
+              bad++
+              break
             }
-            if (m != n || n == 0) bad++
-            t = s
-            n = gsub(/"id"/, "&", t)
-            m = 0
-            while (match(t, /"id"[ ]*:[ ]*[0-9]+/)) {
-              tok = substr(t, RSTART, RLENGTH)
-              t = substr(t, RSTART + RLENGTH)
-              sub(/^"id"[ ]*:[ ]*/, "", tok)
-              if (!(tok in ids)) bad++
-              m++
-            }
-            if (m != n || n == 0) bad++
+            if (nid == 0 || nslug == 0) bad++
             print bad + 0
           }')"
-          [ "$badindex" = 0 ] || { echo 'the index names a look, an id or a field this road does not carry' >&2; exit 1; }
+          [ "$badindex" = 0 ] || { echo 'the index holds a key, a value or a token this road does not carry (its keys, slugs, ids, classes, stages and booleans are an allow-list)' >&2; exit 1; }
+          files="$(git --no-replace-objects -C looks ls-tree -r --name-only --full-tree "$PIN")"
+          sq="'"; dq='"'
           unnamed=0
           while IFS= read -r file; do
             case "$file" in */art/*.txt) continue;; */art/*) ;; *) continue;; esac
             slug="${file%%/*}"; name="${file##*/}"
             sheet="$(git --no-replace-objects -C looks cat-file blob "$PIN:$slug/sheet.css")"
-            re="art/${name//./[.]}([^a-z0-9.-]|$)"
+            n="${name//./[.]}"
+            re="(url[(][$dq$sq]?([.]/)?art/$n[$dq$sq]?[)]|[$dq$sq]([.]/)?art/$n[$dq$sq])"
             [[ "$sheet" =~ $re ]] || unnamed=$((unnamed + 1))
-          done < <(git --no-replace-objects -C looks ls-tree -r --name-only --full-tree "$PIN")
-          [ "$unnamed" = 0 ] || { echo "$unnamed art files are not named by their look's sheet (their names are not printed in a public log)" >&2; exit 1; }
+          done <<< "$files"
+          [ "$unnamed" = 0 ] || { echo "$unnamed art files are not referenced by their look's sheet (their names are not printed in a public log; a reference inside a comment is not told from one outside it)" >&2; exit 1; }
           tree="$(git --no-replace-objects -C looks ls-tree --full-tree "$PIN" | awk -F '\t' '$2 != "README.md" && $2 != "LOG.md"' | git -C looks mktree)"
           [ "$tree" = "$PINNED_TREE" ] || { echo 'the pinned commit, without its README and log, is not the tree deploy/looks.commit pins' >&2; exit 1; }
           out="$RUNNER_TEMP/looks-artifact"

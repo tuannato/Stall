@@ -37,6 +37,7 @@ export declare const BUDGET_REASON_MAX: number;
 export declare const PRIVATE_SLUG: RegExp;
 export declare const PRIVATE_SLUG_MAX: number;
 export declare const PACKED_SLUGS: readonly string[];
+export declare const PACKED_CLASSES: readonly string[];
 export declare const PREVIEW_LOOK_IDS: readonly number[];
 export declare const TRAVELLING_CANARY_ID: 4;
 /** The canary's packed tree: the one tree the preview road carries before any release (40 lower-case hex). */

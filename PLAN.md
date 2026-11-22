@@ -155,19 +155,27 @@ working accept, and there is no accept.
   travelling canary keeps `CANARY_TREE`, `CANARY_COMMIT` and the gate at
   `0x04`; a test canary (the recipe indexed at `0xfc`, `TEST_CANARY_TREE`)
   serves the face, content and served-faces guards. **What the road refuses
-  and what only `--write` refuses** (the 9a-1 critic's P2-1 to P2-3):
-  `PACK_SCRIPT` itself refuses, on every dispatch, an index whose `"slug"`
-  is not in `PACKED_SLUGS`, whose `"id"` is not a released, preview-listed or
-  (while the canary gate stands) the canary's id, that holds a `budgetReason`
-  or a byte outside printable ASCII or a backslash, and any non-licence art
-  file its look's `sheet.css` does not name. `pinLineFor`, run by `node
+  and what only `--write` refuses** (the 9a-1 critic's P2-1 to P2-3 and
+  re-check): `PACK_SCRIPT` itself holds `index.json` to an allow-list on
+  every dispatch: printable ASCII and no NUL or backslash; only the keys
+  `schema looks id slug cls stage paid`; a `slug` in `PACKED_SLUGS`, a `cls`
+  in `PACKED_CLASSES`, a `stage` of `preview` or `release`, an `id` that is a
+  whole integer among the released, preview-listed or (while the canary gate
+  stands) canary ids, numbers only after `id` and `schema`, `true`/`false`
+  only after `paid`; and every non-licence art file referenced by `url()` or
+  a quoted `art/<name>` in its slug's `sheet.css` (a reference inside a
+  comment is not told from one outside it; `pinLineFor` strips comments).
+  Not checked by the pack: that a class belongs to the slug beside it, and a
+  look directory no entry names. `pinLineFor`, run by `node
   scripts/looks-pin.mjs --write` on the owner's machine, refuses all that and
-  also a look directory no admitted entry names, a face `fonts.json` does not
+  also a directory no admitted entry names, a face `fonts.json` does not
   name, a licence `fonts.json` does not name, and the canary's id on any tree
   but `CANARY_TREE` (so that clause goes with the literal at 9b); a pin not
   written by `--write` against the dispatched commit's lists is unchecked
   beyond the pack's. `PREVIEW_LOOK_IDS` is in `scripts/`, frozen and empty;
-  `PACKED_SLUGS` is renamed from `PREVIEW_SLUGS`.   runs the same `public-checks` and `looks` jobs as a preview and carries
+  `PACKED_SLUGS` is renamed from `PREVIEW_SLUGS`, with `PACKED_CLASSES` beside
+  it. Production runs the same `public-checks` and `looks` jobs as a preview
+  and carries
   exactly the released looks, so before a release its `dist` is the public
   build: **an expired read token now stops production too**, and a rollback
   to a deploy from before the release paints its looks' stalls in the

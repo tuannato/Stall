@@ -167,6 +167,15 @@ export const PRIVATE_SLUG_MAX = 32;
 export const PACKED_SLUGS = Object.freeze(['canary']);
 
 /**
+ * **The look classes the deploy road packs** (step 9a-1, the re-check's P3-2):
+ * the `cls` of every look `PACKED_SLUGS` names — public once the look is
+ * served, `t-canary` today. The pack's index check admits a `cls` value only
+ * from this list, and `beltProblems` holds each entry's `cls` to it, so a
+ * class cannot carry a draft's name. Changed with `PACKED_SLUGS` at 9b.
+ */
+export const PACKED_CLASSES = Object.freeze(['t-canary']);
+
+/**
  * **The private looks, besides the released ones, that a pinned index may
  * name** (step 9a-1; STEP-9-PLAN §3.2 and §13): a public list of ids, frozen
  * and empty — a preview-listed draft rides every dispatch's artifact,
@@ -833,7 +842,8 @@ export function artNamedBy(sheet) {
  * (`PACK_SCRIPT`).
  */
 export function servedArtProblems({ slug, art, sheet, fontsText }) {
-    const named = artNamedBy(sheet ?? '');
+    // Comments stripped first: a name inside a comment is no reference (the pack's shell twin cannot tell the two apart, and says so).
+    const named = artNamedBy((sheet ?? '').replace(/\/\*[\s\S]*?\*\//g, ''));
     const faces = new Set();
     const licences = new Set();
     try {
@@ -861,7 +871,7 @@ export function servedArtProblems({ slug, art, sheet, fontsText }) {
  * **The released ids the pack's index check embeds** — a mirror of
  * `RELEASED_LOOK_IDS` (`src/domain/theme.ts`), here because the pack's
  * module closure is plain `.mjs` and runs before anything is installed.
- * `the-pack-index-ids-are-the-public-lists` holds it equal to the theme
+ * `a-pin-carries-only-released-or-listed-looks` holds it equal to the theme
  * table's list, so the release commit that names an id there goes red here
  * until this is changed with it. Frozen, empty.
  */

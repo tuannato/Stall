@@ -120,6 +120,7 @@ import {
     PRIVATE_SLUG,
     PRIVATE_SLUG_MAX,
     CANARY_TREE,
+    PACKED_CLASSES,
     PACKED_RELEASED_IDS,
     PREVIEW_LOOK_IDS,
     TRAVELLING_CANARY_ID,
@@ -246,21 +247,34 @@ export const PACK_ALLOW_PROGRAM = packAllowProgram({
 });
 
 /**
- * **The pack's check of the index** (step 9a-1, the critic's P2-2): the
- * road reads `index.json` itself, fail closed, before anything is archived,
- * so a pin that `pinLineFor` never saw (a hand-edited pin, one written from
- * an older checkout, a later public commit that narrowed the lists) cannot
- * carry an index naming a look the lists do not. Written from the constants
- * like `PACK_ALLOW_PROGRAM`, no JSON parser, mawk-safe (no interval
- * expressions): every `"slug"` token must read as `"slug": "<a PACKED_SLUGS
- * name>"` and every `"id"` token as `"id": <a released, preview-listed or
- * canary id>`, the number of tokens equal to the number matched, and no
- * `budgetReason` token anywhere. The shell around it refuses a byte outside
- * printable ASCII and newline, and a backslash. **The canary's id is
- * embedded apart** (`packIndexProgram`'s `canaryIds`), as part of the
- * canary gate it stands beside: it goes with `CANARY_TREE` at 9b.
+ * **The pack's check of the index** (step 9a-1, the critic's P2-2 and its
+ * re-check's P3-1 to P3-3): the road reads `index.json` itself, fail closed,
+ * before anything is archived, so a pin that `pinLineFor` never saw (a
+ * hand-edited pin, one written from an older checkout, a later public commit
+ * that narrowed the lists) cannot carry an index naming a look the lists do
+ * not. **An allow-list of the whole file**, written from the constants like
+ * `PACK_ALLOW_PROGRAM`, no JSON parser, mawk-safe (no interval expression, no
+ * backslash): it tokenises the text and admits only `{ } [ ] , :`, spaces,
+ * and (a) a quoted string that is a key of `schema looks id slug cls stage
+ * paid`, or, by the key it follows, a value — `slug`: a `PACKED_SLUGS` name,
+ * `cls`: a `PACKED_CLASSES` name, `stage`: `preview` or `release`; (b) a bare number
+ * after `id` (one of the released, preview-listed or canary ids) or `schema`,
+ * a whole integer followed by `,` `}` or `]`, so `4e1` is refused; (c) `true`
+ * or `false` after `paid`. Anything else — an unknown key, free text, a
+ * `budgetReason`, a value of the wrong kind — is refused, and the shell around
+ * it refuses a byte outside printable ASCII and newline (a NUL included: it
+ * is counted straight off git's output) and a backslash. **Not checked**: that
+ * a `cls` is the class of the look it sits beside (any `PACKED_CLASSES` name
+ * passes beside any packed slug); `pinLineFor` does not hold that either, the
+ * dist check does at build time. **The canary's id is embedded apart** (`canaryIds`), as part of the
+ * canary gate it stands beside: it goes with `CANARY_TREE` at 9b
+ * (`the-pack-index-embeds-no-canary-id-once-a-look-is-released`).
  */
-export function packIndexProgram({ slugs, ids, canaryIds }) {
+export function packIndexProgram({ slugs, ids, canaryIds, classes }) {
+    const classKeys = classes.map((name) => {
+        if (!/^t-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) throw new Error(`looks-artifact: ${name} is not a look class`);
+        return `  classes["${name}"] = 1`;
+    });
     const slugKeys = slugs.map((name) => {
         if (!PRIVATE_SLUG.test(name)) throw new Error(`looks-artifact: ${name} is not a slug`);
         return `  slugs["${name}"] = 1`;
@@ -270,42 +284,66 @@ export function packIndexProgram({ slugs, ids, canaryIds }) {
         return `  ids["${id}"] = 1`;
     });
     return `BEGIN {
+  keys["schema"] = 1; keys["looks"] = 1; keys["id"] = 1; keys["slug"] = 1; keys["cls"] = 1; keys["stage"] = 1; keys["paid"] = 1
 ${slugKeys.join('\n')}
+${classKeys.join('\n')}
 ${idKeys.join('\n')}
 }
 { s = s $0 " " }
 END {
-  bad = 0
-  if (index(s, "budgetReason") > 0) bad++
-  t = s
-  n = gsub(/"slug"/, "&", t)
-  m = 0
-  while (match(t, /"slug"[ ]*:[ ]*"[a-z0-9-]+"/)) {
-    tok = substr(t, RSTART, RLENGTH)
-    t = substr(t, RSTART + RLENGTH)
-    sub(/^"slug"[ ]*:[ ]*"/, "", tok)
-    sub(/"$/, "", tok)
-    if (!(tok in slugs)) bad++
-    m++
+  bad = 0; nid = 0; nslug = 0; key = ""; t = s
+  while (length(t) > 0) {
+    if (match(t, /^[ ]+/)) { t = substr(t, RLENGTH + 1); continue }
+    if (match(t, /^[][{},]/)) { t = substr(t, RLENGTH + 1); continue }
+    if (match(t, /^"[^"]*"/)) {
+      tok = substr(t, 2, RLENGTH - 2)
+      t = substr(t, RLENGTH + 1)
+      if (match(t, /^[ ]*:/)) {
+        t = substr(t, RLENGTH + 1)
+        key = tok
+        if (!(key in keys)) bad++
+      } else if (key == "slug") {
+        nslug++
+        if (!(tok in slugs)) bad++
+      } else if (key == "cls") {
+        if (!(tok in classes)) bad++
+      } else if (key == "stage") {
+        if (tok != "preview" && tok != "release") bad++
+      } else {
+        bad++
+      }
+      continue
+    }
+    if (match(t, /^[0-9]+/)) {
+      tok = substr(t, 1, RLENGTH)
+      t = substr(t, RLENGTH + 1)
+      if (!match(t, /^[ ]*[],}]/)) bad++
+      if (key == "id") {
+        nid++
+        if (!(tok in ids)) bad++
+      } else if (key != "schema") {
+        bad++
+      }
+      continue
+    }
+    if (match(t, /^(true|false)/)) {
+      t = substr(t, RLENGTH + 1)
+      if (!match(t, /^[ ]*[],}]/) || key != "paid") bad++
+      continue
+    }
+    bad++
+    break
   }
-  if (m != n || n == 0) bad++
-  t = s
-  n = gsub(/"id"/, "&", t)
-  m = 0
-  while (match(t, /"id"[ ]*:[ ]*[0-9]+/)) {
-    tok = substr(t, RSTART, RLENGTH)
-    t = substr(t, RSTART + RLENGTH)
-    sub(/^"id"[ ]*:[ ]*/, "", tok)
-    if (!(tok in ids)) bad++
-    m++
-  }
-  if (m != n || n == 0) bad++
+  if (nid == 0 || nslug == 0) bad++
   print bad + 0
 }`;
 }
 
+/** The canary's id as the pack embeds it: part of the canary gate, held empty once a look is released (`the-pack-index-embeds-no-canary-id-once-a-look-is-released`). */
+export const PACK_CANARY_IDS = Object.freeze([TRAVELLING_CANARY_ID]);
+
 /** The index check the pack runs: the constants of `private-looks.mjs`, the canary's id apart. */
-export const PACK_INDEX_PROGRAM = packIndexProgram({ slugs: PACKED_SLUGS, ids: [...PACKED_RELEASED_IDS, ...PREVIEW_LOOK_IDS], canaryIds: [TRAVELLING_CANARY_ID] });
+export const PACK_INDEX_PROGRAM = packIndexProgram({ slugs: PACKED_SLUGS, ids: [...PACKED_RELEASED_IDS, ...PREVIEW_LOOK_IDS], canaryIds: PACK_CANARY_IDS, classes: PACKED_CLASSES });
 
 /* The pack names the canary tree in its first check: a value of another shape is refused before it is written into a shell line. */
 if (!/^[0-9a-f]{40}$/.test(CANARY_TREE)) {
@@ -329,21 +367,24 @@ export const PACK_SCRIPT = `set -euo pipefail
 [ "$(git --no-replace-objects -C looks rev-parse --verify HEAD)" = "$PIN" ] || { echo 'the private checkout is not at the pinned commit' >&2; exit 1; }
 refused="$(git --no-replace-objects -C looks ls-tree -r -t --full-tree "$PIN" | awk -F '\\t' '${PACK_ALLOW_PROGRAM}')"
 [ "$refused" = 0 ] || { echo "$refused entries of the pinned tree are not files this road carries (their names are not printed in a public log)" >&2; exit 1; }
+[ "$(git --no-replace-objects -C looks cat-file blob "$PIN:index.json" | LC_ALL=C tr -d '[:print:]\\n' | wc -c | tr -d ' ')" = 0 ] || { echo 'the index holds a byte outside printable ASCII' >&2; exit 1; }
 index="$(git --no-replace-objects -C looks cat-file blob "$PIN:index.json")"
-[ "$(printf '%s' "$index" | LC_ALL=C tr -d '[:print:]\\n' | wc -c | tr -d ' ')" = 0 ] || { echo 'the index holds a byte outside printable ASCII' >&2; exit 1; }
 bs="$(printf '\\134')"
 case "$index" in *"$bs"*) echo 'the index holds a backslash' >&2; exit 1;; esac
 badindex="$(printf '%s\\n' "$index" | awk '${PACK_INDEX_PROGRAM}')"
-[ "$badindex" = 0 ] || { echo 'the index names a look, an id or a field this road does not carry' >&2; exit 1; }
+[ "$badindex" = 0 ] || { echo 'the index holds a key, a value or a token this road does not carry (its keys, slugs, ids, classes, stages and booleans are an allow-list)' >&2; exit 1; }
+files="$(git --no-replace-objects -C looks ls-tree -r --name-only --full-tree "$PIN")"
+sq="'"; dq='"'
 unnamed=0
 while IFS= read -r file; do
   case "$file" in */art/*.txt) continue;; */art/*) ;; *) continue;; esac
   slug="\${file%%/*}"; name="\${file##*/}"
   sheet="$(git --no-replace-objects -C looks cat-file blob "$PIN:$slug/sheet.css")"
-  re="art/\${name//./[.]}([^a-z0-9.-]|\$)"
+  n="\${name//./[.]}"
+  re="(url[(][$dq$sq]?([.]/)?art/$n[$dq$sq]?[)]|[$dq$sq]([.]/)?art/$n[$dq$sq])"
   [[ "$sheet" =~ $re ]] || unnamed=$((unnamed + 1))
-done < <(git --no-replace-objects -C looks ls-tree -r --name-only --full-tree "$PIN")
-[ "$unnamed" = 0 ] || { echo "$unnamed art files are not named by their look's sheet (their names are not printed in a public log)" >&2; exit 1; }
+done <<< "$files"
+[ "$unnamed" = 0 ] || { echo "$unnamed art files are not referenced by their look's sheet (their names are not printed in a public log; a reference inside a comment is not told from one outside it)" >&2; exit 1; }
 ${PACKED_TREE_SCRIPT}
 [ "$tree" = "$PINNED_TREE" ] || { echo 'the pinned commit, without its README and log, is not the tree ${LOOKS_PIN_FILE} pins' >&2; exit 1; }
 out="$RUNNER_TEMP/${ARTIFACT_DIR}"
