@@ -24,9 +24,17 @@ export declare function plantLooks(
 /** The commit of this repository the canary was made from: the recipe reads its bytes there. */
 export declare const CANARY_MADE_FROM: string;
 /** The canary's packed tree as files, rebuilt from this repository's bytes at `at` (`CANARY_MADE_FROM` by default). */
-export declare function canaryFiles(options?: { readonly at?: string }): Record<string, string | Buffer>;
+export declare function canaryFiles(options?: { readonly at?: string; readonly id?: number }): Record<string, string | Buffer>;
 /** A private look repository holding the canary from public bytes, a planted README and log beside it. */
 export declare function plantCanary(
+    edit?: (path: string, contents: string | Buffer) => string | Buffer | undefined,
+    add?: Readonly<Record<string, string | Buffer>>,
+    options?: { readonly at?: string; readonly id?: number },
+): PlantedLooks;
+/** The test canary's id, `0xfc`: the fixture's own. */
+export declare const TEST_CANARY_ID: 0xfc;
+/** A private look repository holding the test canary (the canary's recipe indexed at `0xfc`). */
+export declare function plantTestCanary(
     edit?: (path: string, contents: string | Buffer) => string | Buffer | undefined,
     add?: Readonly<Record<string, string | Buffer>>,
 ): PlantedLooks;

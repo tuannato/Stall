@@ -34,7 +34,7 @@ describe('the-harness-reads-the-looks-a-selection-carries', () => {
         const carried = await harnessLooks({ target: 'preview', dir: FIXTURE_LOOKS_DIR });
         assert.equal(carried.fixture, true);
         assert.equal(carried.commit, HEAD);
-        assert.deepEqual(carried.looks, [{ id: 4, slug: 'fixture', cls: 't-fixture-private', paid: true }]);
+        assert.deepEqual(carried.looks, [{ id: 252, slug: 'fixture', cls: 't-fixture-private', paid: true }]);
         assert.deepEqual(carried.env, {
             [SELECTION_ENV.target]: 'preview',
             [SELECTION_ENV.dir]: join(ROOT, FIXTURE_LOOKS_DIR),
@@ -71,9 +71,8 @@ describe('the-harness-reads-the-looks-a-selection-carries', () => {
  * writes a pin for before a release, under a commit of the plant's own,
  * which the pin is asked with as `canaryCommit`) and a public one planted
  * beside it,
- * both outside this checkout; a
- * production selection (a production build reads nothing private until step
- * 9) and the tracked fixture get no pair.
+ * both outside this checkout; a production selection gets the pair too
+ * (step 9a-1: production runs the same `looks` job), the tracked fixture none.
  */
 describe('the-harness-says-whether-it-measured-the-pinned-pair', () => {
     after(removePlants);
@@ -188,12 +187,13 @@ describe('the-harness-says-whether-it-measured-the-pinned-pair', () => {
         }
     });
 
-    it('gives a production selection no pair: a production build reads nothing private until step 9', async () => {
+    it('gives a production selection the pair too, and says it carries no look while none is released (step 9a-1)', async () => {
         const looks = plantCanary();
         const pub = publicRepo(await lineFor(looks));
         const carried = await measure(looks, pub.dir, { target: 'production' });
-        assert.equal(carried.pair, undefined);
-        assert.match(carried.line, /^a production selection at a private repository, commit [0-9a-f]{12}: no look$/);
+        assert.equal(carried.pair.pinned, true);
+        assert.deepEqual(carried.looks, []);
+        assert.match(carried.line, /^a production selection at a private repository, commit [0-9a-f]{12}: no look · the pin, with Stall tree [0-9a-f]{12} clean — the pinned pair$/);
     });
 
     it('gives the tracked fixture no pair: no deploy reads it', async () => {

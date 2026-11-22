@@ -17,9 +17,9 @@
  *   listed by hand;
  * - `env` — the selection's three variables as a build reads them, the
  *   directory absolute and the commit pinned;
- * - `pair` — for a preview selection of a private repository (never the
- *   tracked fixture, and never a production selection: a production build
- *   reads no private repository until step 9, STEP-8C-PLAN v2 V1), whether
+ * - `pair` — for a selection of a private repository (never the tracked
+ *   fixture; a production selection too since step 9a-1, because production
+ *   reads the same pin as preview and carries the released looks only), whether
  *   the run measures the pinned pair (`pinnedPair`, `scripts/looks-pin.mjs`):
  *   the pin as this repository's HEAD holds it, the selection's commit the
  *   pin's, the pin's tree that commit's packed tree, this repository's tree
@@ -60,9 +60,12 @@ export async function harnessLooks(selection, { root = ROOT, facts, git, env = p
         [SELECTION_ENV.commit]: commit,
     };
     const what = looks.length === 0 ? 'no look' : looks.map((look) => `${look.slug} (${look.cls})`).join(', ');
-    // The fixture is no deploy's, and a production build reads nothing
-    // private until step 9: a pin names a private commit a preview carries.
-    const pair = tree.fixture || selection.target !== 'preview' ? undefined : pinnedPair({ root, dir: tree.dir, commit, git, env });
+    // The fixture is no deploy's. The pin names the private commit both
+    // deploy targets read since step 9a-1 (production runs the same `looks`
+    // job), so a production selection of a private repository is held to
+    // it too; it carries the released looks only, and `what` says none while
+    // none is released.
+    const pair = tree.fixture ? undefined : pinnedPair({ root, dir: tree.dir, commit, git, env });
     return {
         commit,
         fixture: tree.fixture,

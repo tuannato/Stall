@@ -160,7 +160,7 @@ describe('a-private-look-id-is-reserved-and-unshared', () => {
      * theme table (`publicLookFacts`).
      */
     it('reads the public lists from the theme table', () => {
-        assert.deepEqual(facts.reserved, [0x04]);
+        assert.deepEqual(facts.reserved, [0x04, 0xfc]);
         assert.deepEqual(facts.shippedClasses.sort(), ['t-modern', 't-neo', 't-rural']);
     });
 
@@ -169,7 +169,7 @@ describe('a-private-look-id-is-reserved-and-unshared', () => {
         const { index } = parsePrivateIndex(trackedFixture().indexText);
         // The fixture is the real reserved, paid id (the critic's item 14),
         // under the class reserved for it, which no other private look may take.
-        assert.deepEqual(index.looks, [{ id: 4, slug: 'fixture', cls: FIXTURE_PRIVATE_LOOK_CLASS, stage: 'preview', paid: true }]);
+        assert.deepEqual(index.looks, [{ id: 252, slug: 'fixture', cls: FIXTURE_PRIVATE_LOOK_CLASS, stage: 'preview', paid: true }]);
         assert.equal(FIXTURE_PRIVATE_LOOK_CLASS, 't-fixture-private');
         // Not read as the fixture, it is refused for taking that class.
         assert.equal(privateLooksProblems({ ...trackedFixture(), facts }).length, 1);
@@ -264,7 +264,7 @@ describe('a-private-index-cannot-free-a-reserved-id', () => {
      * bump.
      */
     it('refuses paid false on a paid id, and paid true on an id the public list does not call paid', () => {
-        assert.deepEqual(facts.paid, [0x04]);
+        assert.deepEqual(facts.paid, [0x04, 0xfc]);
         const problems = privateLooksProblems({ ...repoOf({ paid: false }), facts });
         assert.equal(problems.length, 1);
         assert.match(problems[0], /paid is false, and PAID_LOOK_IDS says true/);

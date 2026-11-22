@@ -25,7 +25,7 @@ const HOOK_LOOK = {
 
 vi.mock('virtual:stall-private-looks', () => ({
     carriesPrivateLooks: true,
-    privateLooks: [{ id: 0x04, sheetClass: 't-hook-test', sheetUrl: '/assets/sheet-hook-test.css', look: HOOK_LOOK }],
+    privateLooks: [{ id: 0xfc, sheetClass: 't-hook-test', sheetUrl: '/assets/sheet-hook-test.css', look: HOOK_LOOK }],
 }));
 
 /* A try-on asks the loader for the look's sheet: recorded, never sent. */
@@ -41,7 +41,7 @@ const { setNameTierFits } = await import('./lookHooks');
 const { decodeLook } = await import('../domain/lookTable');
 const { SCREENS, handlers } = await import('../../layout/fixtures');
 
-const HOOK_ID = 0x04;
+const HOOK_ID = 0xfc;
 const bits = (...ns: number[]): number => ns.reduce((f, n) => f | (1 << n), 0);
 
 /** The probe's shop, trying the hook look on with `flags`, its sheet on the page. */

@@ -147,6 +147,23 @@ working accept, and there is no accept.
 
 ## Decided — do not re-argue
 
+- **Step 9a-1: the fixture sits at its own id, the deploy road carries only
+  released or listed looks, and production runs through `looks` (owner,
+  2026-11-22, D-2026-11-22-07 and -08, by recommendation; STEP-9-PLAN §2,
+  §3.1, §3.2, §3.6, §13).** The tracked fixture is `0xfc`, reserved, paid and
+  never released; `0x04` stays reserved and paid. The canary splits: the
+  travelling canary keeps `CANARY_TREE`, `CANARY_COMMIT` and the gate at
+  `0x04`; a test canary (the recipe indexed at `0xfc`, `TEST_CANARY_TREE`)
+  serves the face, content and served-faces guards. `pinLineFor` refuses an
+  index entry whose id is in neither `RELEASED_LOOK_IDS` nor
+  `PREVIEW_LOOK_IDS` (`scripts/`, frozen, empty), a look directory no
+  admitted entry names, an entry whose slug `PACKED_SLUGS` (renamed from
+  `PREVIEW_SLUGS`) does not name, and a pinned `budgetReason`. Production
+  runs the same `public-checks` and `looks` jobs as a preview and carries
+  exactly the released looks, so before a release its `dist` is the public
+  build: **an expired read token now stops production too**, and a rollback
+  to a deploy from before the release paints its looks' stalls in the
+  default look. Nothing is released here; the release is 9b.
 - **A link names a listing by `?item=`, as it names a quote by `?pay=`
   (owner, 2026-11-22, D-2026-11-22-03 and -04).** `?item=<token id>` opens
   that token's listing face on the stall; `?pay=` resolves against quotes

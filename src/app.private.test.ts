@@ -154,7 +154,7 @@ async function bootHolding(held: ReadonlySet<string> | undefined): Promise<HTMLE
 
 /** A settings record this stall signed, naming the fixture look with every flag set, on the chain and announced. */
 async function publishLockedRecord(): Promise<void> {
-    const hex = encodeManifestHex('Locked look', 0x04, 0xffff)!;
+    const hex = encodeManifestHex('Locked look', 0xfc, 0xffff)!;
     const record: ChainTx = {
         txid: '12'.repeat(32),
         block: { height: 800_000 },
@@ -169,7 +169,7 @@ async function publishLockedRecord(): Promise<void> {
 
 function expectLocked(root: HTMLElement): void {
     const view = painted.get(root)!;
-    expect(view.recordTheme?.id, 'the record names the fixture look').toBe(0x04);
+    expect(view.recordTheme?.id, 'the record names the fixture look').toBe(0xfc);
     expect(view.recordTheme?.known, 'which this build carries').toBe(true);
     expect(view.heldTokens?.has('f1'.repeat(32)), 'the stall holds its tokens').toBe(true);
     expect(view.worn).toEqual([]);
@@ -263,7 +263,7 @@ describe('a-locked-look-is-never-asked-for-on-any-road', () => {
 
     /** The locked record on the address, as the real loader reads it. */
     function lockedOnChain(): void {
-        const hex = encodeManifestHex('Locked look', 0x04, 0xffff)!;
+        const hex = encodeManifestHex('Locked look', 0xfc, 0xffff)!;
         const record: ChainTx = {
             txid: '61'.repeat(32),
             block: { height: 800_000 },

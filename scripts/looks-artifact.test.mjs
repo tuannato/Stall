@@ -20,12 +20,14 @@ import {
     unwrapLine,
     unwrapLooksArtifact,
 } from './looks-artifact.mjs';
-import { LOOKS_PIN_FILE, PACKED_OUT, PACKED_TREE_SCRIPT, PIN_SCRIPT as PIN_SCRIPT_ITSELF, packedTreeOf, pinLineFor, readLooksPin } from './looks-pin.mjs';
+import { LOOKS_PIN_FILE, PACKED_OUT, PACKED_TREE_SCRIPT, PIN_SCRIPT as PIN_SCRIPT_ITSELF, beltProblems, packedTreeOf, pinLineFor, readLooksPin } from './looks-pin.mjs';
 import { CANARY_MADE_FROM, PRIVATE_MODES_REFUSED, PRIVATE_PATHS_ADMITTED, PRIVATE_PATHS_REFUSED, canaryFiles, plantCanary, plantLooks, removePlants } from './private-looks-plant.mjs';
 import {
     CANARY_COMMIT,
     CANARY_TREE,
-    PREVIEW_SLUGS,
+    PACKED_SLUGS,
+    PREVIEW_LOOK_IDS,
+    TEST_CANARY_TREE,
     PRIVATE_FACE_LICENCE,
     PRIVATE_FILE_MODE,
     PRIVATE_LOOK_FILES,
@@ -198,8 +200,8 @@ function without(script, ...needles) {
  * the pack; the build refuses each anyway (asserted).
  */
 const fileAdmitted = (path, mode) => privateFileProblems([{ path, mode }]).length === 0;
-/** (c′): a look directory travels only under a slug `PREVIEW_SLUGS` names, exactly. */
-const previewGate = (path) => !path.includes('/') || PREVIEW_SLUGS.includes(path.slice(0, path.indexOf('/')));
+/** (c′): a look directory travels only under a slug `PACKED_SLUGS` names, exactly. */
+const previewGate = (path) => !path.includes('/') || PACKED_SLUGS.includes(path.slice(0, path.indexOf('/')));
 /** What the pack must admit: what the build admits, at the root or under a preview slug. */
 const admitsAs = (path, mode) => fileAdmitted(path, mode) && previewGate(path);
 const admits = (path) => admitsAs(path, PRIVATE_FILE_MODE);
@@ -219,7 +221,7 @@ function boundary(make) {
 const SLUG_MAX = boundary((k) => `${'a'.repeat(k)}/look.json`);
 const ART_MAX = boundary((k) => `a/art/${'b'.repeat(k)}.svg`);
 const LICENCE_MAX = boundary((k) => `a/art/LICENSE-OFL-${'c'.repeat(k)}.txt`);
-const CANARY = PREVIEW_SLUGS[0];
+const CANARY = PACKED_SLUGS[0];
 /** Slugs one edit away from a preview slug: a prefix, a suffix, upper case, one more letter either side. */
 const NEAR_CANARY = [CANARY.slice(0, -1), CANARY.slice(1), CANARY.toUpperCase(), `${CANARY[0].toUpperCase()}${CANARY.slice(1)}`, `${CANARY}x`, `x${CANARY}`, `${CANARY}-x`, `x-${CANARY}`];
 const MAX_SLUG = 'a'.repeat(SLUG_MAX);
@@ -417,7 +419,7 @@ function fileLessSubtrees(repo) {
 describe('the-pack-admits-what-privateFileProblems-admits-at-the-root-or-under-a-preview-slug', () => {
     it('finds the build’s boundaries from its own predicate, and the program is written for them and for the preview slugs', () => {
         assert.equal(SLUG_MAX, PRIVATE_SLUG_MAX);
-        assert.ok(PACK_ALLOW_PROGRAM.includes(`\n  s = ${PREVIEW_SLUGS.map((slug) => `p[1] == "${slug}"`).join(' || ')}\n`), 'the slug gate is the preview slugs, exactly');
+        assert.ok(PACK_ALLOW_PROGRAM.includes(`\n  s = ${PACKED_SLUGS.map((slug) => `p[1] == "${slug}"`).join(' || ')}\n`), 'the slug gate is the preview slugs, exactly');
         assert.match(PACK_ALLOW_PROGRAM, new RegExp(`length\\(q\\[1\\]\\) <= ${ART_MAX} `));
         assert.match(PACK_ALLOW_PROGRAM, new RegExp(`length\\(q\\[1\\]\\) <= ${'LICENSE-OFL-'.length + LICENCE_MAX}\\)`));
         assert.doesNotMatch(PACK_ALLOW_PROGRAM, /\{\d/, 'no interval expression: mawk and BWK awk read them differently');
@@ -530,12 +532,12 @@ describe('the-pack-admits-what-privateFileProblems-admits-at-the-root-or-under-a
             rootFiles: PRIVATE_ROOT_FILES,
             lookFiles: PRIVATE_LOOK_FILES,
             fileMode: PRIVATE_FILE_MODE,
-            previewSlugs: PREVIEW_SLUGS,
+            previewSlugs: PACKED_SLUGS,
         };
         assert.equal(packAllowProgram(constants), PACK_ALLOW_PROGRAM);
         assert.match(packAllowProgram({ ...constants, previewSlugs: [CANARY, 'ink-wash'] }), /s = p\[1\] == "canary" \|\| p\[1\] == "ink-wash"\n/);
         for (const previewSlugs of [[], [CANARY.toUpperCase()], ['a'.repeat(PRIVATE_SLUG_MAX + 1)], [`${CANARY}/art`], [`"${CANARY}"`], undefined]) {
-            assert.throws(() => packAllowProgram({ ...constants, previewSlugs }), /PREVIEW_SLUGS is/, JSON.stringify(previewSlugs));
+            assert.throws(() => packAllowProgram({ ...constants, previewSlugs }), /PACKED_SLUGS is/, JSON.stringify(previewSlugs));
         }
         const moved = packAllowProgram({ ...constants, slugMax: 40, artName: /^[a-z0-9-]{1,80}\.(?:svg|woff2|png)$/, lookFiles: [...PRIVATE_LOOK_FILES, 'card.png'] });
         assert.match(moved, /length\(q\[1\]\) <= 80 /);
@@ -639,7 +641,7 @@ describe('the-pack-refuses-a-file-the-build-would-refuse', () => {
      * and slugs one edit from the canary — is a look the build would carry
      * and the pack refuses, by a count.
      */
-    it('refuses a look under any slug PREVIEW_SLUGS does not name, indexed or not, by a count', () => {
+    it('refuses a look under any slug PACKED_SLUGS does not name, indexed or not, by a count', () => {
         for (const slug of UNSOLD_SLUGS) {
             const { work, head, tree, files } = plantedWork(() => {}, slug);
             const step = pack(work, { pin: head, tree });
@@ -1356,7 +1358,7 @@ describe('the-carried-repository-reads-no-global-or-system-git-setting', () => {
 /*
  * The slug belt (the owner's call on the 8c2 critic's item 1, kept behind
  * the gate the second critic's (a′) added, below): until a look is sold,
- * only look directories `PREVIEW_SLUGS` names travel — the pack's slug gate
+ * only look directories `PACKED_SLUGS` names travel — the pack's slug gate
  * and `pinLineFor` both read that list, by name. This holds the list to
  * its literal value, and goes red the day `RELEASED_LOOK_IDS` names an id,
  * read from the theme table by type stripping (`publicLookFacts`): a
@@ -1365,8 +1367,8 @@ describe('the-carried-repository-reads-no-global-or-system-git-setting', () => {
  */
 describe('a-preview-carries-only-the-preview-slugs-until-a-release', () => {
     it('is the canary alone, frozen, and the pack’s slug gate is that list', () => {
-        assert.deepEqual([...PREVIEW_SLUGS], ['canary']);
-        assert.ok(Object.isFrozen(PREVIEW_SLUGS));
+        assert.deepEqual([...PACKED_SLUGS], ['canary']);
+        assert.ok(Object.isFrozen(PACKED_SLUGS));
         assert.ok(PACK_ALLOW_PROGRAM.includes('\n  s = p[1] == "canary"\n'));
     });
 
@@ -1376,7 +1378,7 @@ describe('a-preview-carries-only-the-preview-slugs-until-a-release', () => {
         assert.equal(why, undefined, why);
         assert.equal(
             previewRoadProblem([0x04]),
-            "a release carries a private look: step 9 rewrites the preview road and this rule (CANARY_TREE, CANARY_COMMIT, the pin's and the pack's gate lines, PREVIEW_SLUGS, the pack's slug gate, pinLineFor)",
+            "a release carries a private look: step 9 rewrites the preview road and this rule (CANARY_TREE, CANARY_COMMIT, the pin's and the pack's gate lines, PACKED_SLUGS, the pack's slug gate, pinLineFor)",
         );
         assert.throws(() => previewRoadProblem(undefined), /RELEASED_LOOK_IDS/);
     });
@@ -1452,6 +1454,26 @@ describe('the-canary-is-public-bytes', () => {
             'index.json',
         ]);
         assert.equal(treeOfFiles(files), CANARY_TREE);
+    });
+
+    /*
+     * Step 9a-1: the test canary is the same recipe with its index naming the
+     * fixture's own id, 0xfc. It never travels (no pin, no gate names it);
+     * the guards that read a canary's faces and content plant it
+     * (`plantTestCanary`).
+     */
+    it('also rebuilds the test canary, the recipe indexed at 0xfc, as its own literal', () => {
+        assert.equal(TEST_CANARY_TREE, '02dc14f8ca2d26b41448b97fac7ff9691105b225');
+        assert.notEqual(TEST_CANARY_TREE, CANARY_TREE);
+        const files = canaryFiles({ id: 0xfc });
+        assert.deepEqual(Object.keys(files), Object.keys(canaryFiles()), 'the same files');
+        assert.deepEqual(
+            Object.entries(files).filter(([path, contents]) => !Buffer.from(contents).equals(Buffer.from(canaryFiles()[path]))).map(([path]) => path),
+            ['index.json'],
+            'only the index differs',
+        );
+        assert.match(files['index.json'], /"id": 252,/);
+        assert.equal(treeOfFiles(files), TEST_CANARY_TREE);
     });
 
     it('reads a commit this checkout holds, an ancestor of HEAD', () => {
@@ -1578,6 +1600,110 @@ const ROADS = [
         true,
     ],
 ];
+
+/*
+ * Step 9a-1 (STEP-9-PLAN §3.2 and §13): the belt on the deploy road. The
+ * artifact is uploaded before any job reads the index, so `pinLineFor`
+ * refuses at pin time what the pack cannot see: an index entry whose id is
+ * in neither `RELEASED_LOOK_IDS` nor `PREVIEW_LOOK_IDS`, a look directory
+ * no admitted entry names, a pinned `budgetReason`, an entry whose slug
+ * `PACKED_SLUGS` does not name. Until a release the travelling canary at
+ * `0x04` is admitted by the pre-release road; the cases below plant the
+ * facts a release (9b) would give and a draft beside the released look,
+ * and the pack, which carries only `PACKED_SLUGS`, refuses the draft's
+ * directory by a count. `includedEntries` is untouched: a local preview
+ * build carries every look a selection names.
+ */
+describe('a-pin-carries-only-released-or-listed-looks', () => {
+    after(removePlants);
+    let facts;
+    before(async () => {
+        facts = await publicLookFacts();
+    });
+
+    const entry = (over) => ({ id: 0x04, slug: 'canary', cls: 't-canary', stage: 'release', paid: true, ...over });
+    /** The canary from public bytes as the released look (stage `release`), with a draft beside it: its own directory and index entry. */
+    const withDraft = (draft = {}, { dir = 'draft', indexEntry = true } = {}) => {
+        const entries = (index) => {
+            const json = JSON.parse(index);
+            json.looks[0].stage = 'release';
+            if (indexEntry) {
+                json.looks.push({ id: 0xfc, slug: 'draft', cls: 't-draft-look', stage: 'preview', paid: true, ...draft });
+            }
+            return `${JSON.stringify(json, null, 4)}\n`;
+        };
+        return plantCanary((path, contents) => (path === 'index.json' ? entries(contents) : contents), {
+            [`${dir}/look.json`]: '{}\n',
+            [`${dir}/sheet.css`]: '.t-draft-look {}\n',
+        });
+    };
+    const released = () => ({ ...facts, released: [0x04] });
+    const pinOf = (looks) => pinLineFor({ dir: looks.dir, env: looks.env, canaryCommit: looks.head(), facts: released() });
+
+    it('pins the two lists by value: PREVIEW_LOOK_IDS is empty and frozen, PACKED_SLUGS is the canary alone', () => {
+        assert.deepEqual([...PREVIEW_LOOK_IDS], []);
+        assert.ok(Object.isFrozen(PREVIEW_LOOK_IDS));
+        assert.deepEqual([...PACKED_SLUGS], ['canary']);
+    });
+
+    it('admits the travelling canary while nothing is released, and the released look and a listed one after, and nothing else', () => {
+        const dirs = ['canary'];
+        assert.deepEqual(beltProblems({ entries: [entry({ stage: 'preview' })], dirs, released: [] }), [], 'today: the canary at 0x04');
+        assert.deepEqual(beltProblems({ entries: [entry()], dirs, released: [0x04] }), [], 'a release: the released look');
+        // A listed draft needs its id listed and its slug packed.
+        const draft = entry({ id: 0xfc, slug: 'draft', cls: 't-draft-look', stage: 'preview' });
+        assert.deepEqual(beltProblems({ entries: [entry(), draft], dirs: ['canary', 'draft'], released: [0x04], preview: [0xfc], packedSlugs: ['canary', 'draft'] }), []);
+    });
+
+    it('refuses, with a sentence each: an unlisted id, an unpacked slug, a directory no entry names, a budgetReason', () => {
+        const draft = entry({ id: 0xfc, slug: 'draft', cls: 't-draft-look', stage: 'preview' });
+        const problems = beltProblems({ entries: [entry(), draft], dirs: ['canary', 'draft'], released: [0x04] });
+        assert.deepEqual(problems, [
+            'the index names draft at 0xfc, an id in neither RELEASED_LOOK_IDS nor PREVIEW_LOOK_IDS: a pin carries only released or listed looks',
+            'the index names draft, which PACKED_SLUGS does not — the pack carries only canary',
+            'draft/: a look directory PACKED_SLUGS does not name — the pack carries only canary',
+        ]);
+        // The id is listed but the slug is not packed, and a packed slug whose directory is not named by an admitted entry.
+        assert.equal(beltProblems({ entries: [entry(), draft], dirs: ['canary', 'draft'], released: [0x04], preview: [0xfc] }).length, 2);
+        assert.deepEqual(beltProblems({ entries: [entry()], dirs: ['canary', 'draft'], released: [0x04], packedSlugs: ['canary', 'draft'] }), ['draft/: a look directory no admitted index entry names: a pin carries only released or listed looks']);
+        assert.match(beltProblems({ entries: [entry({ budgetReason: 'a private reason' })], dirs: ['canary'], released: [0x04] })[0], /carries a budgetReason, a private sentence that must not travel/);
+        // Before a release the canary's id stands alone: another id is refused too.
+        assert.match(beltProblems({ entries: [entry({ id: 0xfc, stage: 'preview' })], dirs: ['canary'], released: [] })[0], /0xfc, an id in neither RELEASED_LOOK_IDS nor PREVIEW_LOOK_IDS/);
+    });
+
+    it('goes red at pinLineFor on a draft beside the released look, naming it, and at the pack, by a count', async () => {
+        const looks = withDraft();
+        await assert.rejects(pinOf(looks), (error) =>
+            /a release carries a private look: step 9 rewrites the preview road/.test(error.message) &&
+            error.message.includes('the index names draft at 0xfc, an id in neither RELEASED_LOOK_IDS nor PREVIEW_LOOK_IDS') &&
+            error.message.includes('draft/: a look directory PACKED_SLUGS does not name'),
+        );
+        // The released look alone: only the 9b tripwire refuses it, no belt sentence.
+        const alone = plantCanary((path, contents) => (path === 'index.json' ? contents.replace('"preview"', '"release"') : contents));
+        await assert.rejects(pinOf(alone), (error) => /a release carries a private look/.test(error.message) && !/an id in neither|PACKED_SLUGS does not|no admitted index entry|budgetReason/.test(error.message));
+        // The pack: the draft's directory is not a slug PACKED_SLUGS names.
+        const work = scratchDir('work');
+        execFileSync('git', ['clone', '-q', looks.dir, join(work, 'looks')], { env: looks.env, stdio: 'ignore' });
+        const head = looks.head();
+        const tree = packedTreeOf({ dir: looks.dir, commit: head, env: looks.env });
+        const step = pack(work, { pin: head, tree });
+        assert.notEqual(step.status, 0, 'packed');
+        assert.match(step.stderr, countLine);
+        assert.ok(!step.stderr.includes('draft') && !existsSync(step.artifact), 'named or written');
+    });
+
+    it('goes red at pinLineFor on a draft directory the index does not name, and on a budgetReason in the released look’s entry', async () => {
+        await assert.rejects(pinOf(withDraft({}, { indexEntry: false })), /draft\/: a look directory PACKED_SLUGS does not name/);
+        const reasoned = plantCanary((path, contents) => (path === 'index.json' ? contents.replace('"preview"', '"release", "budgetReason": "a private reason"') : contents));
+        await assert.rejects(pinOf(reasoned), /the index entry for canary carries a budgetReason/);
+    });
+
+    it('is not asked of today’s pin: the canary pins as it did', async () => {
+        const looks = plantCanary();
+        const line = await pinLineFor({ dir: looks.dir, env: looks.env, canaryCommit: looks.head(), facts });
+        assert.equal(line, `${looks.head()} ${CANARY_TREE}\n`);
+    });
+});
 
 /*
  * The gate (the second 8c2 critic's items 1, 2 and 5): before a release the

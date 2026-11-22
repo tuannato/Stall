@@ -29,7 +29,7 @@
  * the root files, a look's four files, `<slug>/art/<name>` by `OWN_ART_NAME`
  * and `PRIVATE_FACE_LICENCE`, the slug by `PRIVATE_SLUG` and
  * `PRIVATE_SLUG_MAX`) — exactly that subset, less every look directory
- * whose slug `PREVIEW_SLUGS` does not name (a belt that reads names only,
+ * whose slug `PACKED_SLUGS` does not name (a belt that reads names only,
  * behind the gate) — and the directories those files stand in,
  * and nothing else, so an unsold look's directory, a gitlink, a link, an
  * executable bit, a `.gitattributes`,
@@ -114,7 +114,7 @@ import {
     GIT_LOCATION_VARS,
     PRIVATE_FACE_LICENCE,
     PRIVATE_FILE_MODE,
-    PREVIEW_SLUGS,
+    PACKED_SLUGS,
     PRIVATE_LOOK_FILES,
     PRIVATE_ROOT_FILES,
     PRIVATE_SLUG,
@@ -166,14 +166,14 @@ const anyOf = (variable, names) => names.map((name) => `${variable} == "${plainN
  * `slug`, `slugMax`, `artName`, `faceLicence`, `rootFiles`, `lookFiles`,
  * `fileMode`, `previewSlugs` — `PRIVATE_SLUG`, `PRIVATE_SLUG_MAX`,
  * `OWN_ART_NAME`, `PRIVATE_FACE_LICENCE`, `PRIVATE_ROOT_FILES`,
- * `PRIVATE_LOOK_FILES`, `PRIVATE_FILE_MODE` and `PREVIEW_SLUGS`): a length
+ * `PRIVATE_LOOK_FILES`, `PRIVATE_FILE_MODE` and `PACKED_SLUGS`): a length
  * or a list that moves moves the program with it, and a regular expression
  * in another shape than the one this was written for throws (`shapeOf`),
  * so the module refuses to load rather than pack against an allow-list it
  * does not know.
  *
  * **A look directory is admitted only under a preview slug**
- * (`PREVIEW_SLUGS`, a belt behind `CANARY_TREE`, which reads names only —
+ * (`PACKED_SLUGS`, a belt behind `CANARY_TREE`, which reads names only —
  * Ink wash's bytes under `canary/` pass it, and the pack's gate refuses
  * them): the program compares the first
  * component with each, exactly — never a prefix, a suffix or a case
@@ -201,7 +201,7 @@ export function packAllowProgram({ slug, slugMax, artName, faceLicence, rootFile
         throw new Error('looks-artifact: PRIVATE_SLUG_MAX or PRIVATE_FILE_MODE is not what the pack was written for');
     }
     if (!Array.isArray(previewSlugs) || previewSlugs.length === 0 || previewSlugs.some((name) => typeof name !== 'string' || !slug.test(name) || name.length > slugMax)) {
-        throw new Error(`looks-artifact: PREVIEW_SLUGS is ${JSON.stringify(previewSlugs)}, where it lists slugs PRIVATE_SLUG admits, at least one`);
+        throw new Error(`looks-artifact: PACKED_SLUGS is ${JSON.stringify(previewSlugs)}, where it lists slugs PRIVATE_SLUG admits, at least one`);
     }
     const stem = plainName(licence[1]);
     return `NF != 2 { bad++; next }
@@ -239,7 +239,7 @@ export const PACK_ALLOW_PROGRAM = packAllowProgram({
     rootFiles: PRIVATE_ROOT_FILES,
     lookFiles: PRIVATE_LOOK_FILES,
     fileMode: PRIVATE_FILE_MODE,
-    previewSlugs: PREVIEW_SLUGS,
+    previewSlugs: PACKED_SLUGS,
 });
 
 /* The pack names the canary tree in its first check: a value of another shape is refused before it is written into a shell line. */

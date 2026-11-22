@@ -104,6 +104,7 @@ export const usesOf = (action) => `${action.name}@${action.sha} # ${action.versi
 export const PINNED_USES = /^([A-Za-z0-9._/-]+)@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/;
 
 /** Every job's gate, written out whole: from `main` alone, and for one target. */
+export const MAIN_IF = "github.ref == 'refs/heads/main'";
 export const PREVIEW_IF = "github.ref == 'refs/heads/main' && inputs.target == 'preview'";
 export const PRODUCTION_IF = "github.ref == 'refs/heads/main' && inputs.target == 'production'";
 
@@ -121,7 +122,7 @@ export const PUBLIC_CHECK_TESTS = Object.freeze({
     'scripts/deploy-workflow.test.mjs': Object.freeze([
         'the-deploy-workflow-keeps-its-keys-apart',
         'the-workflow-runs-the-scripts-it-was-tested-with',
-        'the-production-build-carries-no-private-look-until-a-release',
+        'the-production-build-carries-exactly-the-released-looks',
         'the-deploy-workflow-pins-every-action-by-commit',
         'the-workflow-directory-holds-ci-and-deploy-alone',
         'the-ci-workflow-holds-no-key',
@@ -133,6 +134,7 @@ export const PUBLIC_CHECK_TESTS = Object.freeze({
         'the-pack-refuses-a-file-the-build-would-refuse',
         'the-canary-is-public-bytes',
         'the-preview-road-carries-only-the-canary-tree',
+        'a-pin-carries-only-released-or-listed-looks',
     ]),
 });
 
@@ -151,9 +153,19 @@ export const PUBLIC_CHECKS_RUN = `node --experimental-strip-types --test --test-
 /** The build job's first step after the download, before anything is installed. */
 export const UNWRAP_RUN = 'node scripts/looks-artifact.mjs unwrap "$RUNNER_TEMP/looks-artifact" looks';
 
-/** A deploy job's one call with its secrets: the existence check, then the upload to `branch`. */
-export const deployRun = (branch) =>
-    `deploy/node_modules/.bin/wrangler pages deployment list --project-name stall > /dev/null\ndeploy/node_modules/.bin/wrangler pages deploy dist --project-name stall --branch ${branch} --commit-hash "$GITHUB_SHA" --commit-dirty=false\n`;
+/** The flag that names the pin in a production deployment's commit message: the one place `deploy-production` mentions the looks. */
+const PIN_MESSAGE = ' --commit-message "looks pin $(head -c 40 deploy/looks.commit)"';
+
+/**
+ * A deploy job's one call with its secrets: the existence check, then the
+ * upload to `branch`. With `pin`, the deployment's commit message names the
+ * pin the build carried (step 9a-1, STEP-9-PLAN §3.9): the first 40 hex of
+ * `deploy/looks.commit`, which this job's checkout holds at the commit the
+ * build job built (`$GITHUB_SHA`), so a dashboard rollback names which
+ * private commit a deployment carried.
+ */
+export const deployRun = (branch, pin = false) =>
+    `deploy/node_modules/.bin/wrangler pages deployment list --project-name stall > /dev/null\ndeploy/node_modules/.bin/wrangler pages deploy dist --project-name stall --branch ${branch} --commit-hash "$GITHUB_SHA" --commit-dirty=false${pin ? PIN_MESSAGE : ''}\n`;
 
 /** The only expressions the file may hold, each in a place the rules pin. */
 export const EXPRESSIONS = Object.freeze([
@@ -169,12 +181,21 @@ export const EXPRESSIONS = Object.freeze([
 
 const ex = (inner) => `\${{ ${inner} }}`;
 
-/** The selection, on `build-preview` alone: the build and `pnpm test` read one private look, and under `STALL_LOOKS_REQUIRED` neither can read none. */
+/** The selection, on `build-preview`: the build and `pnpm test` read one private look, and under `STALL_LOOKS_REQUIRED` neither can read none. */
 export const SELECTION = Object.freeze({
     STALL_LOOKS_TARGET: 'preview',
     STALL_LOOKS_DIR: `${ex('github.workspace')}/looks`,
     STALL_LOOKS_REQUIRED: '1',
 });
+
+/**
+ * The selection on `build-production` (step 9a-1): the same pack, the same
+ * pin, target `production`, so the build carries exactly the looks
+ * `RELEASED_LOOK_IDS` names and, before a release, none — then it is the
+ * public build, and `pnpm test` reads the repository under
+ * `STALL_LOOKS_REQUIRED` all the same.
+ */
+export const PRODUCTION_SELECTION = Object.freeze({ ...SELECTION, STALL_LOOKS_TARGET: 'production' });
 
 const NODE = { uses: usesOf(ACTIONS.setupNode), with: { 'node-version-file': '.nvmrc', 'package-manager-cache': 'false' } };
 const CHECKOUT = { uses: usesOf(ACTIONS.checkout), with: { 'persist-credentials': 'false' } };
@@ -212,6 +233,7 @@ export const UPLOADS = Object.freeze({
 /** Each download, whole: one artifact of this run, by name, by one job. */
 export const DOWNLOADS = Object.freeze({
     looks: Object.freeze({ job: 'build-preview', with: { name: 'looks', path: LOOKS_ARTIFACT_PATH } }),
+    'looks-for-production': Object.freeze({ job: 'build-production', with: { name: 'looks', path: LOOKS_ARTIFACT_PATH } }),
     'dist-preview': Object.freeze({ job: 'deploy-preview', with: { name: 'dist-preview', path: 'dist' } }),
     'dist-production': Object.freeze({ job: 'deploy-production', with: { name: 'dist-production', path: 'dist' } }),
 });
@@ -225,7 +247,7 @@ const CLOUDFLARE_ENV = {
     WRANGLER_SEND_METRICS: 'false',
 };
 
-const deploySteps = (artifact, branch) => [CHECKOUT, NODE, COREPACK, ...INSTALL_DEPLOY, download(artifact), { env: CLOUDFLARE_ENV, run: deployRun(branch) }];
+const deploySteps = (artifact, branch, pin = false) => [CHECKOUT, NODE, COREPACK, ...INSTALL_DEPLOY, download(artifact), { env: CLOUDFLARE_ENV, run: deployRun(branch, pin) }];
 
 /**
  * Every job, whole, names aside, in order: the keys a job may have are
@@ -234,14 +256,14 @@ const deploySteps = (artifact, branch) => [CHECKOUT, NODE, COREPACK, ...INSTALL_
  */
 export const JOBS = Object.freeze({
     'public-checks': {
-        if: PREVIEW_IF,
+        if: MAIN_IF,
         'runs-on': 'ubuntu-latest',
         'timeout-minutes': '10',
         steps: [CHECKOUT_HISTORY, NODE, { run: PUBLIC_CHECKS_RUN }],
     },
     looks: {
         needs: 'public-checks',
-        if: PREVIEW_IF,
+        if: MAIN_IF,
         'runs-on': 'ubuntu-latest',
         'timeout-minutes': '10',
         environment: 'looks',
@@ -270,10 +292,23 @@ export const JOBS = Object.freeze({
         steps: deploySteps('dist-preview', 'preview-direct'),
     },
     'build-production': {
+        needs: 'looks',
         if: PRODUCTION_IF,
         'runs-on': 'ubuntu-latest',
         'timeout-minutes': '30',
-        steps: [CHECKOUT_HISTORY, FETCH_MAIN, NODE, COREPACK, INSTALL, { run: 'pnpm build' }, { run: 'pnpm test' }, upload('dist-production')],
+        env: PRODUCTION_SELECTION,
+        steps: [
+            CHECKOUT_HISTORY,
+            FETCH_MAIN,
+            NODE,
+            download('looks-for-production'),
+            { run: UNWRAP_RUN },
+            COREPACK,
+            INSTALL,
+            { run: 'pnpm build' },
+            { run: 'pnpm test' },
+            upload('dist-production'),
+        ],
     },
     'deploy-production': {
         needs: 'build-production',
@@ -281,7 +316,7 @@ export const JOBS = Object.freeze({
         'runs-on': 'ubuntu-latest',
         'timeout-minutes': '15',
         environment: 'production',
-        steps: deploySteps('dist-production', 'main'),
+        steps: deploySteps('dist-production', 'main', true),
     },
 });
 
@@ -303,8 +338,15 @@ export const SECRET_PLACES = Object.freeze(
 /** A skip, a todo or an only in a test's source, wherever it stands (an option, a method, `t.skip()`); matches nothing in the three files today. */
 export const SKIPS = /\b(skip|todo)\s*[(:]|\.only\b|[{,]\s*only\s*:/;
 
-/** What the release rule says the day `RELEASED_LOOK_IDS` names an id. */
-export const PRODUCTION_RELEASE_SENTENCE = 'a release carries a private look to production: step 9 rewrites the production road and this rule';
+/**
+ * What the release rule says the day `RELEASED_LOOK_IDS` names an id. The
+ * production road carries exactly the released looks since 9a-1, through the
+ * same pack as a preview; a release still needs step 9b's other changes —
+ * the canary's gate lines in `PIN_SCRIPT` and `PACK_SCRIPT`, `CANARY_TREE`
+ * and `CANARY_COMMIT`, `PACKED_SLUGS` naming the released slug, the pin on
+ * the release commit — and this rule is the tripwire that makes 9b make them.
+ */
+export const PRODUCTION_RELEASE_SENTENCE = 'a release carries a private look to production: step 9b retires the canary gate (CANARY_TREE, CANARY_COMMIT and the gate lines in PIN_SCRIPT and PACK_SCRIPT), names the released slug in PACKED_SLUGS and rewrites this rule';
 
 /** Every rule, in the order it is read; the test plants each. */
 export const RULES = Object.freeze([
@@ -329,7 +371,7 @@ export const RULES = Object.freeze([
     'private-checkout',
     'selection',
     'unwrap-first',
-    'production-carries-nothing',
+    'production-carries-the-released-looks',
     'deploy',
     'installs',
     'credentials',
@@ -740,47 +782,54 @@ export function workflowProblems(text, { released, sources }) {
 
     // selection
     for (const { path, word, isKey } of all) {
-        if (word.includes('STALL_LOOKS_') && !(isKey && path.length === 4 && canon(path.slice(0, 3)) === canon(['jobs', 'build-preview', 'env']))) {
-            add('selection', `${path.join('.')}: the selection is named on build-preview’s job env alone, and never STALL_LOOKS_COMMIT (the carried repository holds one commit, and the build reads its HEAD)`);
+        if (word.includes('STALL_LOOKS_') && !(isKey && path.length === 4 && (canon(path.slice(0, 3)) === canon(['jobs', 'build-preview', 'env']) || canon(path.slice(0, 3)) === canon(['jobs', 'build-production', 'env'])))) {
+            add('selection', `${path.join('.')}: the selection is named on the two build jobs’ env alone, and never STALL_LOOKS_COMMIT (the carried repository holds one commit, and the build reads its HEAD)`);
         }
     }
-    if (canon(jobs['build-preview']?.env) !== canon(SELECTION)) {
-        add('selection', 'build-preview’s job env is the selection, exactly: STALL_LOOKS_TARGET preview, STALL_LOOKS_DIR the workspace’s looks, STALL_LOOKS_REQUIRED');
+    for (const [name, want, target] of [
+        ['build-preview', SELECTION, 'preview'],
+        ['build-production', PRODUCTION_SELECTION, 'production'],
+    ]) {
+        if (canon(jobs[name]?.env) !== canon(want)) {
+            add('selection', `${name}’s job env is the selection, exactly: STALL_LOOKS_TARGET ${target}, STALL_LOOKS_DIR the workspace’s looks, STALL_LOOKS_REQUIRED`);
+        }
     }
 
     // unwrap-first
     const unwraps = allSteps.filter(({ step }) => typeof step.run === 'string' && step.run.includes('looks-artifact.mjs'));
-    const preview = stepsOf(jobs['build-preview']);
-    const at = (pred) => preview.findIndex(pred);
-    const unwrapAt = at((step) => step.run === UNWRAP_RUN);
-    const downloadAt = at((step) => actionOf(step) === ACTIONS.download.name && withOf(step).name === 'looks');
-    const installAt = at((step) => typeof step.run === 'string' && /\b(corepack|pnpm|npm|npx)\b/.test(step.run));
-    if (unwraps.length !== 1 || unwraps[0].job !== 'build-preview' || unwrapAt < 0 || downloadAt < 0 || installAt < 0 || !(downloadAt < unwrapAt && unwrapAt < installAt)) {
-        add('unwrap-first', 'build-preview unwraps the looks artifact once, after its download and before anything is installed, and no other job unwraps');
+    let orderOk = unwraps.length === 2 && unwraps.map(({ job }) => job).sort().join() === 'build-preview,build-production';
+    for (const name of ['build-preview', 'build-production']) {
+        const steps = stepsOf(jobs[name]);
+        const at = (pred) => steps.findIndex(pred);
+        const unwrapAt = at((step) => step.run === UNWRAP_RUN);
+        const downloadAt = at((step) => actionOf(step) === ACTIONS.download.name && withOf(step).name === 'looks');
+        const installAt = at((step) => typeof step.run === 'string' && /\b(corepack|pnpm|npm|npx)\b/.test(step.run));
+        orderOk = orderOk && unwrapAt >= 0 && downloadAt >= 0 && installAt >= 0 && downloadAt < unwrapAt && unwrapAt < installAt;
+    }
+    if (!orderOk) {
+        add('unwrap-first', 'each build job (preview and production) unwraps the looks artifact once, after its download and before anything is installed, and no other job unwraps');
     }
 
-    // production-carries-nothing
+    // production-carries-the-released-looks
     const releaseProblem = released.length === 0 ? undefined : PRODUCTION_RELEASE_SENTENCE;
     if (releaseProblem !== undefined) {
-        add('production-carries-nothing', releaseProblem);
+        add('production-carries-the-released-looks', releaseProblem);
     }
     const production = jobs['build-production'];
-    if (isMap(production) && (has(production, 'needs') || has(production, 'env') || has(production, 'environment'))) {
-        add('production-carries-nothing', 'build-production has no needs, no env and no Environment: it reads nothing private');
+    if (isMap(production) && (production.needs !== 'looks' || has(production, 'environment'))) {
+        add('production-carries-the-released-looks', 'build-production waits for the looks job, the same pack a preview carries, and holds no Environment: it holds no secret');
     }
-    for (const name of ['build-production', 'deploy-production']) {
-        for (const { path, word } of all.filter((entry) => entry.path[0] === 'jobs' && entry.path[1] === name)) {
-            if (isProse(path)) {
-                continue;
-            }
-            if (/looks|STALL_LOOKS_/i.test(word)) {
-                add('production-carries-nothing', `${name} names ${JSON.stringify(word.slice(0, 60))}: the production road reads nothing private until step 9`);
-            }
+    for (const { path, word } of all.filter((entry) => entry.path[0] === 'jobs' && entry.path[1] === 'deploy-production')) {
+        if (isProse(path)) {
+            continue;
+        }
+        if (/looks|STALL_LOOKS_/i.test(word.replace(PIN_MESSAGE, ''))) {
+            add('production-carries-the-released-looks', `deploy-production names ${JSON.stringify(word.slice(0, 60))}: it deploys the build’s dist and reads nothing private (its commit message names the pin it was built from)`);
         }
     }
     for (const { job, step } of allSteps) {
-        if (actionOf(step) === ACTIONS.download.name && job !== 'build-preview' && (withOf(step).name === 'looks' || !has(withOf(step), 'name'))) {
-            add('production-carries-nothing', `${job} downloads the looks artifact, which build-preview alone reads`);
+        if (actionOf(step) === ACTIONS.download.name && !['build-preview', 'build-production'].includes(job) && (withOf(step).name === 'looks' || !has(withOf(step), 'name'))) {
+            add('production-carries-the-released-looks', `${job} downloads the looks artifact, which the two build jobs alone read`);
         }
     }
 
@@ -791,7 +840,7 @@ export function workflowProblems(text, { released, sources }) {
     ]) {
         const steps = stepsOf(jobs[name]);
         const deploy = steps.filter((step) => isMap(step.env) && has(step.env, 'CLOUDFLARE_API_TOKEN'));
-        if (deploy.length !== 1 || deploy[0].run !== deployRun(branch)) {
+        if (deploy.length !== 1 || deploy[0].run !== deployRun(branch, name === 'deploy-production')) {
             add('deploy', `${name}: one deploy step, its call to --branch ${branch} exactly`);
         }
         const runs = steps.filter((step) => typeof step.run === 'string' && !deploy.includes(step)).map((step) => step.run);
@@ -845,7 +894,7 @@ export function workflowProblems(text, { released, sources }) {
         const seen = found.map(({ job, step }) => `${job}|${canon(withOf(step))}`).sort();
         const want = Object.values(table).map((entry) => `${entry.job}|${canon(entry.with)}`).sort();
         if (canon(seen) !== canon(want)) {
-            add('artifacts', `${verb}: each artifact once, by name, whole — looks by build-preview alone, each dist by its own deploy job, one day each, nothing from another run`);
+            add('artifacts', `${verb}: each artifact once, by name, whole — looks by the two build jobs alone, each dist by its own deploy job, one day each, nothing from another run`);
         }
     }
 

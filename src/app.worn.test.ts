@@ -33,7 +33,7 @@ vi.mock('virtual:stall-private-looks', async () =>
 vi.mock('./domain/theme', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./domain/theme')>()),
     PAID_LOOK_IDS: Object.freeze([]),
-    FREE_PRIVATE_LOOK_IDS: Object.freeze([0x04]),
+    FREE_PRIVATE_LOOK_IDS: Object.freeze([0xfc]),
 }));
 
 const PK_BYTES = (() => {
@@ -169,7 +169,7 @@ const { LOOK_SHEET_PROPERTY, LOOK_SHEET_WAIT_MS, lookSheetState, resetLookSheets
 const { resetMarqueesForTests, setMarqueeMeasure } = await import('./ui/marquee');
 const { fixturePrivateLooks } = await import('../layout/fixturePrivateLooks');
 
-const FIXTURE_ID = 0x04;
+const FIXTURE_ID = 0xfc;
 /** The overlay's failure retry (`BROADCAST_RETRY_MS` in `app.ts`), which the sheet retry rides. */
 const BROADCAST_RETRY_MS = 30_000;
 

@@ -9,7 +9,7 @@ import type { StallView } from '../domain/state';
  * tracked private-look fixture: the module a build hands the app when it
  * selects `layout/fixture-private-looks` at `preview`, mocked because a
  * vitest run never selects one. The fixture is the real reserved, paid id
- * `0x04`, with a minted trim, a minted mood and an unminted crest. Step 8
+ * `0xfc`, with a minted trim, a minted mood and an unminted crest. Step 8
  * has no licence check, so no stall is ever licensed for it.
  */
 vi.mock('virtual:stall-private-looks', async () =>
@@ -39,7 +39,7 @@ const { DEFAULT_THEME, DEFAULT_THEME_ID, themeVars } = await import('../domain/t
 const { attachmentsForTheme } = await import('../domain/attachments');
 const { encodeManifestHex } = await import('../domain/manifest');
 
-const FIXTURE_ID = 0x04;
+const FIXTURE_ID = 0xfc;
 /** Nobody holds this key: a byte pattern, not a wallet. */
 const PK = `02${'11'.repeat(32)}`;
 const ADDR = encodeCashAddress('ecash', 'p2pkh', toHex(shaRmd160(fromHex(PK))));

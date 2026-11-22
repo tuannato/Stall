@@ -21,7 +21,7 @@ import {
     WHOLE_UNDER,
     workingBlob,
 } from './private-content.mjs';
-import { plantCanary, plantLooks, removePlants } from './private-looks-plant.mjs';
+import { plantLooks, plantTestCanary, removePlants } from './private-looks-plant.mjs';
 import { sanitizeSvg } from './svg-allow.mjs';
 
 /**
@@ -470,7 +470,7 @@ describe('no-tracked-file-is-a-private-look-file', () => {
      * run is red.
      */
     it('stays green on the canary over this checkout, though its files are tracked ones, and is red there without the exemption', () => {
-        const canary = plantCanary();
+        const canary = plantTestCanary();
         const priv = privateBlobIds({ dir: canary.dir, env: canary.env });
         // This checkout's own worktree alone: this case holds the exemption, and the worktree reader is (j)'s and R1's.
         const pub = publicBlobs({ root: ROOT, worktrees: 'own' });
@@ -490,7 +490,7 @@ describe('no-tracked-file-is-a-private-look-file', () => {
      * can only make git look at less.
      */
     it('stays green when the parent environment traces git, on the canary twin too', () => {
-        const canary = plantCanary();
+        const canary = plantTestCanary();
         const traced = { ...canary.env, GIT_TRACE: '1', GIT_TRACE2: '1', GIT_TRACE_PERFORMANCE: '1', GIT_TRACE_SETUP: '1' };
         const said = spawnSync('git', ['-C', ROOT, 'ls-files', '-z', '--others', '--exclude-standard'], { env: traced, encoding: 'utf8' });
         assert.ok(said.stderr.trim() !== '', 'the plant: the trace variables make git write to stderr');

@@ -134,8 +134,12 @@ export const PRIVATE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const PRIVATE_SLUG_MAX = 32;
 
 /**
- * **The look directories a preview may carry before any release, by
- * name** — a belt behind `CANARY_TREE`, which is the gate (PLAN § Decided
+ * **The look directories the deploy road packs, by name** (renamed from
+ * `PREVIEW_SLUGS`, step 9a-1: from a release on, production packs them too).
+ * Until 9b it names the canary alone; at 9b it names the slug of every
+ * released and preview-listed look (`pinLineFor` holds each pinned entry's
+ * slug to it, and its id to `RELEASED_LOOK_IDS` and `PREVIEW_LOOK_IDS`).
+ * A belt behind `CANARY_TREE`, which is the gate (PLAN § Decided
  * "Until a look is sold…": only a canary of public bytes travels, held by
  * a hash and not by a name; the owner, 2026-10-07 and 2026-10-08, on the
  * two 8c2 critics). Today the canary alone. Two readers: the pack's
@@ -160,7 +164,30 @@ export const PRIVATE_SLUG_MAX = 32;
  * (`previewRoadProblem`), so the release commit decides the preview road.
  * Pinned by its literal value in that test.
  */
-export const PREVIEW_SLUGS = Object.freeze(['canary']);
+export const PACKED_SLUGS = Object.freeze(['canary']);
+
+/**
+ * **The private looks, besides the released ones, that a pinned index may
+ * name** (step 9a-1; STEP-9-PLAN §3.2 and §13): a public list of ids, frozen
+ * and empty — a preview-listed draft rides every dispatch's artifact,
+ * production's included, so listing one is a reviewable public diff, as a
+ * release is. In `scripts/`, never in `src/domain/theme.ts`: the app reads
+ * no such list, and the unwrap's road reads this module before anything is
+ * installed. `pinLineFor` refuses a pinned index entry whose id is in neither
+ * this nor `RELEASED_LOOK_IDS`. A local preview build and the harness are not
+ * held to it: they carry whatever a selection names, so a draft is measured
+ * on the owner's machine without being listed anywhere. Pinned by its
+ * literal value in `a-pin-carries-only-released-or-listed-looks`.
+ */
+export const PREVIEW_LOOK_IDS = Object.freeze([]);
+
+/**
+ * The id of the travelling canary (`CANARY_TREE`), the one private look the
+ * deploy road admits before any release: `pinLineFor` admits it only while
+ * `RELEASED_LOOK_IDS` is empty, and 9b retires it with the canary's gate.
+ * The tracked fixture is `0xfc` and never this.
+ */
+export const TRAVELLING_CANARY_ID = 0x04;
 
 /**
  * **The one tree the preview road carries before any release**, the gate
@@ -188,6 +215,19 @@ export const PREVIEW_SLUGS = Object.freeze(['canary']);
  * value in `the-canary-is-public-bytes`.
  */
 export const CANARY_TREE = '1a92f4fc0ed2c2b8ae2ae775455c867f54c90c13';
+
+/**
+ * **The test canary's packed tree** (step 9a-1): the canary's public recipe
+ * (`canaryFiles`, `scripts/private-looks-plant.mjs`) with its index naming
+ * the tracked fixture's own id, `0xfc`, instead of `0x04`. It never
+ * travels: no pin names it and no deploy road admits it. It is the subject
+ * of the tests that read a canary's faces, content and served files
+ * (`served-faces`, `private-content`), so those never depend on the look at
+ * `0x04` or on the travelling canary. Rebuilt from public bytes, beside
+ * `CANARY_TREE`, by `the-canary-is-public-bytes`; pinned by its literal
+ * value there.
+ */
+export const TEST_CANARY_TREE = '02dc14f8ca2d26b41448b97fac7ff9691105b225';
 
 /**
  * **The one commit the preview road fetches before any release** (step
@@ -219,8 +259,8 @@ export const CANARY_COMMIT = '760237c8e9f246c7b7f28a8a91ce933832100930';
 
 /**
  * **A private look's seal, pinned by hash** (step 8g6; STEP-8G-PLAN §4.3):
- * by the look's class — never its id, since the tracked fixture also sits
- * at `0x04` and carries none — the one art file that names the look as
+ * by the look's class — never its id, since the tracked fixture sits at
+ * its own id, `0xfc`, and carries none — the one art file that names the look as
  * artwork, and the SHA-256 of its **served** bytes: `sanitizeSvg`'s
  * re-serialisation (`scripts/svg-allow.mjs`), what a build emits for an
  * SVG, so a source edit that serves the same bytes keeps the pin. A hash
@@ -251,7 +291,7 @@ export function previewRoadProblem(released) {
     }
     return released.length === 0
         ? undefined
-        : 'a release carries a private look: step 9 rewrites the preview road and this rule (CANARY_TREE, CANARY_COMMIT, the pin\'s and the pack\'s gate lines, PREVIEW_SLUGS, the pack\'s slug gate, pinLineFor)';
+        : 'a release carries a private look: step 9 rewrites the preview road and this rule (CANARY_TREE, CANARY_COMMIT, the pin\'s and the pack\'s gate lines, PACKED_SLUGS, the pack\'s slug gate, pinLineFor)';
 }
 
 /** A look's scoping class, one token under `t-` (`dressLook` adds it with `classList.add`). */

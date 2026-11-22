@@ -9,7 +9,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** The tracked private-look fixture's own place: its index's id and class, rows mintable as a private look's are. */
 const FIXTURE_PLACE: LookPlace = {
-    id: 0x04,
+    id: 0xfc,
     sheetClass: 't-fixture-private',
     file: 'fixture/look.json',
     mintable: true,
@@ -33,7 +33,7 @@ describe('a-look-is-read-under-the-place-it-is-given', () => {
             readFileSync(join(ROOT, 'layout/fixture-private-looks/fixture/look.json'), 'utf8'),
             FIXTURE_PLACE,
         );
-        expect(look.theme.id).toBe(0x04);
+        expect(look.theme.id).toBe(0xfc);
         expect(look.theme.known).toBe(true);
         expect(look.theme.sheetClass).toBe('t-fixture-private');
         expect(look.theme.label).toBe('Fixture private look');
@@ -49,11 +49,11 @@ describe('a-look-is-read-under-the-place-it-is-given', () => {
         expect(rest).toEqual(modern);
         // Its rows carry the id, and a minted row its token; an unminted one none.
         expect(look.rows.map((row) => [row.bit, row.themeId, row.tokenId])).toEqual([
-            [0, 0x04, 'f1'.repeat(32)],
-            [1, 0x04, 'f2'.repeat(32)],
-            [2, 0x04, undefined],
-            [3, 0x04, undefined],
-            [4, 0x04, undefined],
+            [0, 0xfc, 'f1'.repeat(32)],
+            [1, 0xfc, 'f2'.repeat(32)],
+            [2, 0xfc, undefined],
+            [3, 0xfc, undefined],
+            [4, 0xfc, undefined],
         ]);
 
         const rows = lookFromData(
@@ -70,8 +70,8 @@ describe('a-look-is-read-under-the-place-it-is-given', () => {
             FIXTURE_PLACE,
         ).rows;
         expect(rows.map((row) => [row.bit, row.themeId])).toEqual([
-            [0, 0x04],
-            [2, 0x04],
+            [0, 0xfc],
+            [2, 0xfc],
         ]);
     });
 

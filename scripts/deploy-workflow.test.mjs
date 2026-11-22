@@ -231,7 +231,8 @@ const PLANTS = [
 
     // needs
     ['deploy-production after build-preview', 'needs', inJobEdit('deploy-production', '    needs: build-production\n', '    needs: build-preview\n')],
-    ['build-production after looks', 'needs', inJobEdit('build-production', PRODUCTION_GATE, `    needs: looks\n${PRODUCTION_GATE}`)],
+    ['build-production waiting for public-checks instead of looks', 'needs', inJobEdit('build-production', '    needs: looks\n', '    needs: public-checks\n')],
+    ['build-production with no needs', 'needs', inJobEdit('build-production', '    needs: looks\n', '')],
     ['deploy-preview after build-production', 'needs', inJobEdit('deploy-preview', '    needs: build-preview\n', '    needs: build-production\n')],
     ['the looks job no longer waiting for public-checks', 'needs', inJobEdit('looks', '    needs: public-checks\n', '')],
 
@@ -346,21 +347,33 @@ const PLANTS = [
     ['the unwrap after the install', 'unwrap-first', pipe(inJobEdit('build-preview', UNWRAP_STEP, ''), inJobEdit('build-preview', INSTALL_STEP, `${INSTALL_STEP}${UNWRAP_STEP}`))],
     ['the unwrap before the download', 'unwrap-first', pipe(inJobEdit('build-preview', UNWRAP_STEP, ''), inJobEdit('build-preview', `      - uses: ${DOWNLOAD}\n`, `${UNWRAP_STEP}      - uses: ${DOWNLOAD}\n`))],
     ['no unwrap', 'unwrap-first', inJobEdit('build-preview', UNWRAP_STEP, '')],
-    ['an unwrap in build-production', 'unwrap-first', inJobEdit('build-production', '      - run: corepack enable && corepack prepare --activate\n', `${UNWRAP_STEP}      - run: corepack enable && corepack prepare --activate\n`)],
+    ['no unwrap in build-production', 'unwrap-first', inJobEdit('build-production', UNWRAP_STEP, '')],
+    ['the production unwrap after the install', 'unwrap-first', pipe(inJobEdit('build-production', UNWRAP_STEP, ''), inJobEdit('build-production', INSTALL_STEP, `${INSTALL_STEP}${UNWRAP_STEP}`))],
+    ['an unwrap in the production deploy', 'unwrap-first', inJobEdit('deploy-production', '      - run: corepack enable && corepack prepare --activate\n', `${UNWRAP_STEP}      - run: corepack enable && corepack prepare --activate\n`)],
 
-    // production-carries-nothing
-    ['RELEASED_LOOK_IDS naming an id', 'production-carries-nothing', (text) => text, { released: [0x04] }],
-    ['a selection on build-production', 'production-carries-nothing', inJobEdit('build-production', '    timeout-minutes: 30\n', '    timeout-minutes: 30\n    env:\n      STALL_LOOKS_TARGET: production\n')],
+    // production-carries-the-released-looks
+    ['RELEASED_LOOK_IDS naming an id', 'production-carries-the-released-looks', (text) => text, { released: [0x04] }],
+    ['build-production selecting the preview target', 'selection', inJobEdit('build-production', '      STALL_LOOKS_TARGET: production\n', '      STALL_LOOKS_TARGET: preview\n')],
+    ['build-production without the required flag', 'selection', inJobEdit('build-production', "      STALL_LOOKS_REQUIRED: '1'\n", '')],
+    ['STALL_LOOKS_COMMIT on build-production', 'selection', inJobEdit('build-production', "      STALL_LOOKS_REQUIRED: '1'\n", "      STALL_LOOKS_REQUIRED: '1'\n      STALL_LOOKS_COMMIT: main\n")],
+    ['STALL_LOOKS_TARGET on the production test step', 'selection', inJobEdit('build-production', RUN_TESTS, `${RUN_TESTS}        env:\n          STALL_LOOKS_TARGET: production\n`)],
     [
-        'build-production downloading the looks artifact',
-        'production-carries-nothing',
-        inJobEdit('build-production', '      - run: corepack enable && corepack prepare --activate\n', `      - uses: ${DOWNLOAD}\n        with:\n          name: looks\n          path: looks\n      - run: corepack enable && corepack prepare --activate\n`),
+        'build-production downloading the looks artifact twice',
+        'artifacts',
+        inJobEdit('build-production', '      - run: corepack enable && corepack prepare --activate\n', `      - uses: ${DOWNLOAD}\n        with:\n          name: looks\n          path: ${ex('runner.temp')}/looks-artifact\n      - run: corepack enable && corepack prepare --activate\n`),
     ],
-    ['deploy-production downloading the looks artifact', 'production-carries-nothing', inJobEdit('deploy-production', '          name: dist-production\n', '          name: looks\n')],
-    ['an Environment on build-production', 'production-carries-nothing', inJobEdit('build-production', '    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    environment: production\n')],
-    ['STALL_LOOKS_DIR in the production deploy step', 'production-carries-nothing', inJobEdit('deploy-production', "          WRANGLER_SEND_METRICS: 'false'\n", "          WRANGLER_SEND_METRICS: 'false'\n          STALL_LOOKS_DIR: dist\n")],
-    ['a nameless download in deploy-production (every artifact of the run, looks among them)', 'production-carries-nothing', inJobEdit('deploy-production', '          name: dist-production\n          path: dist\n', '          path: dist\n')],
-    ['build-production after looks', 'production-carries-nothing', inJobEdit('build-production', PRODUCTION_GATE, `    needs: looks\n${PRODUCTION_GATE}`)],
+    ['build-production downloading the preview dist', 'artifacts', inJobEdit('build-production', '          path: ' + ex('runner.temp') + '/looks-artifact\n', '          path: ' + ex('runner.temp') + '/looks-artifact\n          run-id: \'1\'\n')],
+    ['deploy-production downloading the looks artifact', 'production-carries-the-released-looks', inJobEdit('deploy-production', '          name: dist-production\n', '          name: looks\n')],
+    ['an Environment on build-production', 'production-carries-the-released-looks', inJobEdit('build-production', '    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    environment: production\n')],
+    ['STALL_LOOKS_DIR in the production deploy step', 'production-carries-the-released-looks', inJobEdit('deploy-production', "          WRANGLER_SEND_METRICS: 'false'\n", "          WRANGLER_SEND_METRICS: 'false'\n          STALL_LOOKS_DIR: dist\n")],
+    ['a nameless download in deploy-production (every artifact of the run, looks among them)', 'production-carries-the-released-looks', inJobEdit('deploy-production', '          name: dist-production\n          path: dist\n', '          path: dist\n')],
+    ['build-production without needs: looks', 'production-carries-the-released-looks', inJobEdit('build-production', '    needs: looks\n', '')],
+    ['build-production waiting for the preview build instead', 'production-carries-the-released-looks', inJobEdit('build-production', '    needs: looks\n', '    needs: build-preview\n')],
+    ['the production deploy naming a private repository file other than the pin', 'production-carries-the-released-looks', inJobEdit('deploy-production', ' --commit-message "looks pin $(head -c 40 deploy/looks.commit)"', ' --commit-message "looks pin $(cat looks/index.json)"')],
+    ['the production deploy without the pin in its commit message', 'deploy', inJobEdit('deploy-production', ' --commit-message "looks pin $(head -c 40 deploy/looks.commit)"', '')],
+    ['the production deploy naming another file as the pin', 'deploy', inJobEdit('deploy-production', 'head -c 40 deploy/looks.commit', 'head -c 40 deploy/package.json')],
+    ['public-checks skipped on a production dispatch', 'if', inJobEdit('public-checks', "    if: github.ref == 'refs/heads/main'\n", PREVIEW_GATE)],
+    ['the looks job skipped on a production dispatch', 'if', inJobEdit('looks', "    if: github.ref == 'refs/heads/main'\n", PREVIEW_GATE)],
 
     // deploy
     ['--branch=main appended to the preview call', 'deploy', inJobEdit('deploy-preview', '--commit-dirty=false\n', '--commit-dirty=false --branch=main\n')],
@@ -556,25 +569,56 @@ describe('the-workflow-runs-the-scripts-it-was-tested-with', () => {
     });
 });
 
-describe('the-production-build-carries-no-private-look-until-a-release', () => {
-    it('reads RELEASED_LOOK_IDS from the theme table, and while it is empty the production road reads nothing private', () => {
+describe('the-production-build-carries-exactly-the-released-looks', () => {
+    /*
+     * Step 9a-1: production runs the same `public-checks` and `looks` jobs
+     * as a preview (the pack and its allow-list, the pin's commit gate), and
+     * its build carries exactly the looks `RELEASED_LOOK_IDS` names through
+     * the production selection: before a release, none, so its dist is the
+     * public build (held by a real build, `scripts/private-looks-build.test.mjs`
+     * and the owner's rehearsal in `deploy/README.md`).
+     */
+    it('reads RELEASED_LOOK_IDS from the theme table, and while it is empty reads no rule broken: production carries the same pack as a preview', () => {
         assert.deepEqual(FACTS.released, []);
         assert.deepEqual(
-            problemsOf(TEXT).filter((problem) => problem.rule === 'production-carries-nothing'),
+            problemsOf(TEXT).filter((problem) => problem.rule === 'production-carries-the-released-looks'),
             [],
         );
         const { tree } = parseWorkflow(TEXT);
         const production = tree.jobs['build-production'];
-        assert.equal(production.needs, undefined);
-        assert.equal(production.env, undefined);
-        assert.ok(!production.steps.some((step) => typeof step.uses === 'string' && step.uses.startsWith(ACTIONS.download.name)));
-        assert.ok(!JSON.stringify(production).includes('STALL_LOOKS_'));
+        assert.equal(production.needs, 'looks');
+        assert.equal(production.environment, undefined, 'no Environment: no secret');
+        assert.deepEqual(JSON.parse(JSON.stringify(production.env)), {
+            STALL_LOOKS_TARGET: 'production',
+            STALL_LOOKS_DIR: '${{ github.workspace }}/looks',
+            STALL_LOOKS_REQUIRED: '1',
+        });
+        assert.ok(production.steps.some((step) => step.run === UNWRAP_RUN));
     });
 
-    it('fails, the day a release names an id, with what step 9 must do', () => {
+    it('gates public-checks and looks on main alone, so a production dispatch runs them too', () => {
+        const { tree } = parseWorkflow(TEXT);
+        for (const name of ['public-checks', 'looks']) {
+            assert.equal(tree.jobs[name].if, "github.ref == 'refs/heads/main'", name);
+        }
+        assert.equal(tree.jobs['build-preview'].if, "github.ref == 'refs/heads/main' && inputs.target == 'preview'");
+        assert.equal(tree.jobs['build-production'].if, "github.ref == 'refs/heads/main' && inputs.target == 'production'");
+    });
+
+    it('names the pin the build carried in the production deployment’s commit message, and in no other deploy', () => {
+        const { tree } = parseWorkflow(TEXT);
+        const call = (job) => tree.jobs[job].steps.find((step) => step.env !== undefined && step.env.CLOUDFLARE_API_TOKEN !== undefined).run;
+        assert.ok(call('deploy-production').includes(' --commit-message "looks pin $(head -c 40 deploy/looks.commit)"'));
+        assert.ok(!call('deploy-preview').includes('--commit-message'));
+    });
+
+    it('fails, the day a release names an id, with what step 9b must do: a tripwire, since production already carries the released looks', () => {
         const problems = problemsOf(TEXT, { released: [0x04] });
-        assert.deepEqual(problems, [{ rule: 'production-carries-nothing', why: PRODUCTION_RELEASE_SENTENCE }]);
-        assert.equal(PRODUCTION_RELEASE_SENTENCE, 'a release carries a private look to production: step 9 rewrites the production road and this rule');
+        assert.deepEqual(problems, [{ rule: 'production-carries-the-released-looks', why: PRODUCTION_RELEASE_SENTENCE }]);
+        assert.equal(
+            PRODUCTION_RELEASE_SENTENCE,
+            'a release carries a private look to production: step 9b retires the canary gate (CANARY_TREE, CANARY_COMMIT and the gate lines in PIN_SCRIPT and PACK_SCRIPT), names the released slug in PACKED_SLUGS and rewrites this rule',
+        );
     });
 });
 

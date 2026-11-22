@@ -18,8 +18,14 @@
 # and an Environment answers any workflow file on `main`, so the test also
 # holds `.github/workflows/` to ci.yml and this file, and ci.yml to no key.
 #
-# preview, carrying the canary (PLAN.md, Decided: "Until a look is
-# sold..."):
+# Both targets read the pin and the private repository through the same
+# `public-checks` and `looks` jobs (step 9a-1): a preview carries every look
+# the pinned index names, production carries exactly the released ones
+# (`RELEASED_LOOK_IDS`) and, before a release, none: then its dist is the
+# public build, but an expired read token now stops production too.
+#
+# the road, carrying the canary until a release (PLAN.md, Decided: "Until a
+# look is sold..."):
 # - `public-checks`, no secret, no Environment: before any private byte is
 #   read, this commit's own tests prove that the canary's tree the pack
 #   admits (`CANARY_TREE`) is rebuilt from this repository's bytes, that
@@ -37,12 +43,13 @@
 # - `deploy-preview`, the `cloudflare` Environment: that `dist` to the
 #   `preview-direct` branch, never production.
 #
-# production, the public build (until step 9 a production build reads
-# nothing private, so an expired read token never stops it):
-# - `build-production`, no secret and no selection: ci.yml's build and
-#   tests, then `dist` uploaded for a day.
+# production:
+# - `build-production`, no secret: the same unwrap before any install,
+#   then ci.yml's build and tests under the production selection, then
+#   `dist` uploaded for a day.
 # - `deploy-production`, the `production` Environment, the owner its
-#   required reviewer: that `dist` to the production branch, `main`.
+#   required reviewer: that `dist` to the production branch, `main`, its
+#   commit message naming the pin the build carried.
 #
 # Every `if:` is written out whole and every action is pinned by commit
 # with its version beside it. `scripts/deploy-workflow.test.mjs` holds
@@ -56,7 +63,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: preview (the preview-direct branch, carrying the canary) or production (the public build, after the owner's review)
+        description: preview (the preview-direct branch, carrying the canary) or production (the released looks only, after the owner's review)
         type: choice
         options:
           - preview
@@ -74,7 +81,7 @@ concurrency:
 
 jobs:
   public-checks:
-    if: github.ref == 'refs/heads/main' && inputs.target == 'preview'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -97,7 +104,7 @@ jobs:
 
   looks:
     needs: public-checks
-    if: github.ref == 'refs/heads/main' && inputs.target == 'preview'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: looks
@@ -271,13 +278,19 @@ jobs:
           deploy/node_modules/.bin/wrangler pages deployment list --project-name stall > /dev/null
           deploy/node_modules/.bin/wrangler pages deploy dist --project-name stall --branch preview-direct --commit-hash "$GITHUB_SHA" --commit-dirty=false
 
-  # No `needs`, no selection, nothing downloaded: the public build by
-  # construction, until step 9's release rewrites this road
-  # (`the-production-build-carries-no-private-look-until-a-release`).
+  # The same road as build-preview (step 9a-1): the looks artifact
+  # unwrapped before anything is installed, and the selection on the job,
+  # with target production: the build carries the released looks only, and
+  # before a release none, so its dist is the public build.
   build-production:
+    needs: looks
     if: github.ref == 'refs/heads/main' && inputs.target == 'production'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      STALL_LOOKS_TARGET: production
+      STALL_LOOKS_DIR: ${{ github.workspace }}/looks
+      STALL_LOOKS_REQUIRED: '1'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -288,6 +301,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: looks
+          path: ${{ runner.temp }}/looks-artifact
+      - run: node scripts/looks-artifact.mjs unwrap "$RUNNER_TEMP/looks-artifact" looks
       - run: corepack enable && corepack prepare --activate
       - run: pnpm install --frozen-lockfile --ignore-pnpmfile
       - run: pnpm build
@@ -331,4 +349,4 @@ jobs:
           WRANGLER_SEND_METRICS: 'false'
         run: |
           deploy/node_modules/.bin/wrangler pages deployment list --project-name stall > /dev/null
-          deploy/node_modules/.bin/wrangler pages deploy dist --project-name stall --branch main --commit-hash "$GITHUB_SHA" --commit-dirty=false
+          deploy/node_modules/.bin/wrangler pages deploy dist --project-name stall --branch main --commit-hash "$GITHUB_SHA" --commit-dirty=false --commit-message "looks pin $(head -c 40 deploy/looks.commit)"

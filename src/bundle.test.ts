@@ -627,7 +627,7 @@ describe('each-look-keeps-its-art-budget', () => {
      * The public lists with the planted look's id (the fixture's, 0x04) in
      * `OVER_TARGET_LOOK_IDS`: what the owner's reviewed diff would give it.
      */
-    const listedFacts = async (): Promise<PublicLookFacts> => ({ ...(await publicLookFacts()), overTarget: [0x04] });
+    const listedFacts = async (): Promise<PublicLookFacts> => ({ ...(await publicLookFacts()), overTarget: [0xfc] });
     const REASON = 'A planted look: its weight is the point of the test.';
 
     it('reads the target, the cap and a reason at their edges, and pins both numbers by value', () => {
@@ -1041,7 +1041,7 @@ describe('each-look-keeps-its-art-budget', () => {
             expect(buckets.worn[look.entry.cls], `${look.entry.cls} has no worn bucket`).toBeDefined();
         }
         expect(buckets.onDemand).toEqual(publicOnDemand);
-        expect(buckets.cards.files, 'one look holds a card and one does not: one card is emitted').toEqual(['og/look-04.png']);
+        expect(buckets.cards.files, 'one look holds a card and one does not: one card is emitted').toEqual(['og/look-fc.png']);
 
         const one = weightBuckets(parts, { worn: [...WORN, ...wornOf(carried.filter((look) => look.entry.cls === PLANTED_CLASS))] });
         expect(one.onDemand.files, 'the other look was not on demand under the old worn list').toContain(buckets.worn['t-other-look']!.sheet);

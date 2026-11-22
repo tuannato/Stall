@@ -222,11 +222,11 @@ describe('theme-table-ids-are-pinned', () => {
         // released is a public literal, so a private commit cannot free or
         // release one behind an opaque pin bump. Pinned by value, because
         // every other assertion reads its expectation from the list it tests.
-        expect(PRIVATE_LOOK_IDS).toEqual([0x04]);
+        expect(PRIVATE_LOOK_IDS).toEqual([0x04, 0xfc]);
         // Paid by default: no free private look exists, so every reserved id
         // is paid.
         expect(FREE_PRIVATE_LOOK_IDS).toEqual([]);
-        expect(PAID_LOOK_IDS).toEqual([0x04]);
+        expect(PAID_LOOK_IDS).toEqual([0x04, 0xfc]);
         // Empty for the whole of step 8: step 9 adds 0x04 beside its price row.
         expect(RELEASED_LOOK_IDS).toEqual([]);
         // No look is admitted over its art budget's target: an id joins this
@@ -269,6 +269,25 @@ describe('theme-table-ids-are-pinned', () => {
             expect(rgbOf(vars['--s-accent']!)).toEqual(theme.accent);
             expect(rgbOf(vars['--s-muted']!)).toEqual(theme.muted);
         }
+    });
+});
+
+describe('the-fixture-id-is-never-released', () => {
+    /**
+     * Step 9a-1: the tracked fixture sits at `0xfc`, reserved and paid like
+     * `0x04`, so every private-look test has a paid subject in public CI
+     * that can never reach production. It is never free, never released and
+     * never a row; pinned by literal value, because the lists are tested
+     * against themselves everywhere else.
+     */
+    it('is reserved and paid, and in neither FREE_PRIVATE_LOOK_IDS nor RELEASED_LOOK_IDS', () => {
+        expect(PRIVATE_LOOK_IDS).toContain(0xfc);
+        expect(PAID_LOOK_IDS).toContain(0xfc);
+        expect(FREE_PRIVATE_LOOK_IDS).not.toContain(0xfc);
+        expect(RELEASED_LOOK_IDS).not.toContain(0xfc);
+        expect(OVER_TARGET_LOOK_IDS).not.toContain(0xfc);
+        expect(isShippedThemeId(0xfc)).toBe(false);
+        expect(decodeTheme(0xfc).known).toBe(false);
     });
 });
 

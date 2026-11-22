@@ -7,7 +7,7 @@ import type { PrivateLookSource } from './lookData';
  * at `preview`, mocked here because a vitest run never selects a private
  * look (`scripts/private-looks-build.mjs`) — so the suite reads the same on
  * every machine, a `looks/` clone on the disk or not (the step-8 critic's
- * item 12). The fixture is the real reserved, paid id `0x04`, with a minted
+ * item 12). The fixture is the real reserved, paid id `0xfc`, with a minted
  * decoration, a minted mood and an unminted crest; its tokens are dummies
  * (`f1…`, `f2…`) that no wallet holds.
  */
@@ -21,7 +21,7 @@ const { DEFAULT_THEME, DEFAULT_THEME_ID, PAID_LOOK_IDS, SHIPPED_THEMES, decodeTh
 const { isPriceable, rowCategoryOf } = await import('./category');
 const { fixturePrivateLooks } = await import('../../layout/fixturePrivateLooks');
 
-const FIXTURE_ID = 0x04;
+const FIXTURE_ID = 0xfc;
 const TRIM_TOKEN = 'f1'.repeat(32);
 const DUSK_TOKEN = 'f2'.repeat(32);
 const FIXTURE_ROWS = () => table.LOOK_ATTACHMENTS.filter((row) => row.themeId === FIXTURE_ID);
@@ -236,8 +236,8 @@ describe('a-private-source-that-shadows-a-shipped-id-or-class-is-dropped', () =>
         const other = withTokens({ ...base, sheetClass: 't-other-look' }, 'e1'.repeat(32), 'e2'.repeat(32));
         for (const sources of [
             [base, other],
-            [base, { ...withTokens(base, 'e1'.repeat(32), 'e2'.repeat(32)), id: 0x04 }],
-            [base, { ...other, id: 0x04, sheetClass: 't-fixture-private' }],
+            [base, { ...withTokens(base, 'e1'.repeat(32), 'e2'.repeat(32)), id: FIXTURE_ID }],
+            [base, { ...other, id: FIXTURE_ID, sheetClass: 't-fixture-private' }],
         ]) {
             const t = await tableOver(sources);
             expect(t.decodeLook(FIXTURE_ID).known).toBe(false);
@@ -338,8 +338,8 @@ describe('a-private-row-class-is-its-looks-own', () => {
         vi.resetModules();
         vi.doMock('./theme', async (importOriginal) => ({
             ...(await importOriginal<typeof import('./theme')>()),
-            PRIVATE_LOOK_IDS: Object.freeze([0x04, 0x05]),
-            PAID_LOOK_IDS: Object.freeze([0x04, 0x05]),
+            PRIVATE_LOOK_IDS: Object.freeze([FIXTURE_ID, 0x05]),
+            PAID_LOOK_IDS: Object.freeze([FIXTURE_ID, 0x05]),
         }));
         vi.doMock('virtual:stall-private-looks', () => ({
             carriesPrivateLooks: true,
@@ -355,7 +355,7 @@ describe('a-private-row-class-is-its-looks-own', () => {
 
     it('admits two looks whose row classes are their own', async () => {
         const t = await tableWithTwo({ cls: 't-other-look', trim: 'att-other-trim' });
-        expect(t.decodeLook(0x04).known).toBe(true);
+        expect(t.decodeLook(FIXTURE_ID).known).toBe(true);
         expect(t.decodeLook(0x05).known).toBe(true);
     });
 
@@ -363,14 +363,14 @@ describe('a-private-row-class-is-its-looks-own', () => {
         // The shared-class half of the place check, which one reserved id
         // could only test together with a shared id.
         const t = await tableWithTwo({ cls: 't-fixture-private', trim: 'att-other-trim' });
-        expect(t.decodeLook(0x04).known).toBe(false);
+        expect(t.decodeLook(FIXTURE_ID).known).toBe(false);
         expect(t.decodeLook(0x05).known).toBe(false);
     });
 
     it('drops both when a row class is shared, or one is the other’s child', async () => {
         for (const trim of ['att-fixture-trim', 'att-fixture-trim-wide', 'att-fixture']) {
             const t = await tableWithTwo({ cls: 't-other-look', trim });
-            expect(t.decodeLook(0x04).known, trim).toBe(false);
+            expect(t.decodeLook(FIXTURE_ID).known, trim).toBe(false);
             expect(t.decodeLook(0x05).known, trim).toBe(false);
         }
     });

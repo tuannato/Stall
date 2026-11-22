@@ -41,7 +41,7 @@
  * a public literal a public test rebuilds from this repository's bytes),
  * when the commit is not `CANARY_COMMIT` (the canary's commit: until a
  * release the road fetches that commit and no other — both literals are
- * required at once), or when it names or holds a look `PREVIEW_SLUGS` does
+ * required at once), or when it names or holds a look `PACKED_SLUGS` does
  * not (a belt that reads names only).
  *
  * **The pinned pair is a sentence, not a refusal** (STEP-8C-PLAN v1 §3,
@@ -77,7 +77,9 @@ import {
     CANARY_TREE,
     FULL_COMMIT,
     GIT_LOCATION_VARS,
-    PREVIEW_SLUGS,
+    PACKED_SLUGS,
+    PREVIEW_LOOK_IDS,
+    TRAVELLING_CANARY_ID,
     TREE_PREFIX,
     gitCommitOf,
     gitTopOf,
@@ -271,6 +273,50 @@ export function packedTreeOf({ dir, commit, prefix, git, env }) {
 }
 
 /**
+ * **The belt on the deploy road** (step 9a-1; STEP-9-PLAN §3.2 and §13),
+ * pure over an index's entries and the look directories a tree holds:
+ * every refusal as a sentence. The artifact `looks.tar` is uploaded before
+ * any job reads the index, so this runs at pin time (`pinLineFor`), before
+ * the pack. An entry is admitted when its id is in `released` or `preview`
+ * (`RELEASED_LOOK_IDS`, `PREVIEW_LOOK_IDS`) — or, while `released` is empty,
+ * it is the travelling canary's (`canaryId`, which 9b retires with its gate).
+ * Refused: an entry whose id is none of those; an entry whose slug is not in
+ * `packedSlugs` (`PACKED_SLUGS`); a look directory in `packedSlugs` that no
+ * admitted entry names, and any other look directory; and an entry carrying
+ * a `budgetReason` (a private sentence that must not travel; a look over its
+ * target first moves its reason to a file the pack leaves out, STEP-9-PLAN
+ * §13, a stated latent limit). `includedEntries` is untouched: a local
+ * preview build and the harness still carry every look a selection names.
+ */
+export function beltProblems({ entries, dirs, released, preview = PREVIEW_LOOK_IDS, packedSlugs = PACKED_SLUGS, canaryId = TRAVELLING_CANARY_ID }) {
+    const hex = (id) => `0x${id.toString(16).padStart(2, '0')}`;
+    const admittedIds = new Set([...released, ...preview, ...(released.length === 0 ? [canaryId] : [])]);
+    const problems = [];
+    const named = new Set();
+    for (const entry of entries) {
+        if (!admittedIds.has(entry.id)) {
+            problems.push(`the index names ${entry.slug} at ${hex(entry.id)}, an id in neither RELEASED_LOOK_IDS nor PREVIEW_LOOK_IDS: a pin carries only released or listed looks`);
+        } else if (packedSlugs.includes(entry.slug)) {
+            named.add(entry.slug);
+        }
+        if (!packedSlugs.includes(entry.slug)) {
+            problems.push(`the index names ${entry.slug}, which PACKED_SLUGS does not — the pack carries only ${packedSlugs.join(', ')}`);
+        }
+        if (entry.budgetReason !== undefined) {
+            problems.push(`the index entry for ${entry.slug} carries a budgetReason, a private sentence that must not travel in the artifact: move it to a file the pack leaves out and keep a flag`);
+        }
+    }
+    for (const name of dirs) {
+        if (!packedSlugs.includes(name)) {
+            problems.push(`${name}/: a look directory PACKED_SLUGS does not name — the pack carries only ${packedSlugs.join(', ')}`);
+        } else if (!named.has(name)) {
+            problems.push(`${name}/: a look directory no admitted index entry names: a pin carries only released or listed looks`);
+        }
+    }
+    return problems;
+}
+
+/**
  * The pin line for `commit` (the repository's HEAD by default) in the
  * private repository whose root is `dir`: `<commit> <packed tree>\n`.
  * Refuses — one error listing every problem — what the build's own read of
@@ -287,7 +333,7 @@ export function packedTreeOf({ dir, commit, prefix, git, env }) {
  * twice in a tree, an index naming another look beside the canary's files,
  * a face one byte off (the second 8c2 critic's items 1, 2 and 5); behind
  * it, the belt that reads names only — a commit whose index names a slug
- * `PREVIEW_SLUGS` does not, or whose tree holds another look directory;
+ * `PACKED_SLUGS` does not, or whose tree holds another look directory;
  * and once a release names an id every pin is refused
  * (`previewRoadProblem`) until step 9 rewrites this rule. **And the
  * commit**: one that is not `canaryCommit` (`CANARY_COMMIT` unless a test
@@ -306,23 +352,17 @@ export async function pinLineFor({ dir, commit, facts, canaryCommit = CANARY_COM
     const at = commit ?? gitCommitOf({ dir, git, env });
     const known = facts ?? (await publicLookFacts());
     const road = previewRoadProblem(known.released);
-    if (road !== undefined) {
-        throw new Error(`private looks at ${at}: ${road}`);
-    }
     const repo = readPrivateLooksAt({ dir, commit: at, facts: known, git, env });
     const problems = [...repo.problems];
     const dirs = [...new Set(repo.files.filter((file) => file.path.includes('/')).map((file) => file.path.slice(0, file.path.indexOf('/'))))].sort();
-    for (const name of dirs.filter((name) => !PREVIEW_SLUGS.includes(name))) {
-        problems.push(`${name}/: a look directory PREVIEW_SLUGS does not name — until a release a preview carries only ${PREVIEW_SLUGS.join(', ')}`);
-    }
     const index = repo.indexText === undefined ? undefined : parsePrivateIndex(repo.indexText).index;
-    for (const entry of index?.looks ?? []) {
-        if (!PREVIEW_SLUGS.includes(entry.slug)) {
-            problems.push(`the index names ${entry.slug}, which PREVIEW_SLUGS does not — until a release a preview carries only ${PREVIEW_SLUGS.join(', ')}`);
-        }
-    }
+    problems.push(...beltProblems({ entries: index?.looks ?? [], dirs, released: known.released }));
     if (index !== undefined && index.looks.length === 0) {
         problems.push('the index names no look: a pin names a commit that carries one');
+    }
+    if (road !== undefined) {
+        // After the belt, so a draft beside a released look is refused by its own sentence, not only by the road's tripwire.
+        throw new Error(`private looks at ${at}: ${road}${problems.length > 0 ? `\n  - ${problems.join('\n  - ')}` : ''}`);
     }
     const tree = packedTreeOf({ dir, commit: at, git, env });
     if (at !== canaryCommit) {

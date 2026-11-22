@@ -70,7 +70,7 @@ function crc32(buf) {
     return (c ^ 0xffffffff) >>> 0;
 }
 
-/** Where a built look's card stands in `dist`: `og/look-04.png` for id 4. */
+/** Where a built look's card stands in `dist`: `og/look-04.png` for id 4, `og/look-fc.png` for the fixture's 0xfc. */
 export function ogCardPath(id) {
     if (!Number.isInteger(id) || id < 0 || id > 0xff) {
         throw new RangeError(`an og card path takes a look id in 0..255, not ${id}`);

@@ -22,7 +22,7 @@ vi.mock('virtual:stall-private-looks', async () =>
 vi.mock('../domain/theme', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../domain/theme')>()),
     PAID_LOOK_IDS: Object.freeze([]),
-    FREE_PRIVATE_LOOK_IDS: Object.freeze([0x04]),
+    FREE_PRIVATE_LOOK_IDS: Object.freeze([0xfc]),
 }));
 vi.mock('./lookSheets', async (original) => ({
     ...(await original<typeof import('./lookSheets')>()),
@@ -35,7 +35,7 @@ const { decodeLook, mintedLookTokens, paintableLook } = await import('../domain/
 const { DEFAULT_THEME, themeVars } = await import('../domain/theme');
 const { encodeManifestHex } = await import('../domain/manifest');
 
-const FIXTURE_ID = 0x04;
+const FIXTURE_ID = 0xfc;
 /** Nobody holds this key: a byte pattern, not a wallet. */
 const PK = `02${'11'.repeat(32)}`;
 const ADDR = encodeCashAddress('ecash', 'p2pkh', toHex(shaRmd160(fromHex(PK))));
