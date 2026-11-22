@@ -39,7 +39,6 @@ import { CARRIED_SCREENS } from './carriedScreens';
 import { privateLookReads } from '../scripts/served-sheets.mjs';
 import { selectionFromEnv } from '../scripts/looks-selection.mjs';
 import type { PrivateLookSource } from '../src/domain/lookData';
-import { fileURLToPath } from 'node:url';
 import { publicLookFacts } from '../scripts/private-looks.mjs';
 import { includedEntries, selectedIndex } from '../scripts/private-looks-build.mjs';
 
@@ -79,7 +78,7 @@ const SELECTION = selectionFromEnv(process.env);
 const SELECTED_CARRIES_NOTHING = await (async () => {
     if (SELECTION === undefined) return false;
     const facts = await publicLookFacts();
-    const { index } = selectedIndex({ root: fileURLToPath(new URL('..', import.meta.url)), selection: SELECTION, facts });
+    const { index } = selectedIndex({ root: process.cwd(), selection: SELECTION, facts });
     return includedEntries(index, SELECTION.target, facts).length === 0;
 })();
 const BUILDS: readonly string[] = SELECTION === undefined || SELECTED_CARRIES_NOTHING ? ['the tracked fixture'] : ['the tracked fixture', 'the selected private looks'];
