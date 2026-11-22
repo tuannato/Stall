@@ -25,6 +25,7 @@ import {
 } from './domain/lookTable';
 import { DEFAULT_THEME, DEFAULT_THEME_ID } from './domain/theme';
 import { loadHeldTokens, loadHoldings } from './net/holdings';
+import { createBuildCheck } from './net/buildCheck';
 import { fetchXecPrice } from './net/price';
 import {
     DEFAULT_FIAT_CODE,
@@ -253,6 +254,15 @@ export const WINDOW_BEAT_MS = 60_000;
  * somebody standing still and deciding.
  */
 export const WINDOW_IDLE_MS = 45_000;
+
+/**
+ * The new-build check's pace (step 9a-2; `src/net/buildCheck.ts`): a wall
+ * asks on every Nth heartbeat, an overlay on its own timer at the same pace,
+ * so about ten minutes either way, one same-origin request. Pinned by value
+ * (`the-build-check-keeps-its-pace`).
+ */
+export const BUILD_CHECK_BEATS = 10;
+export const BUILD_CHECK_MS = WINDOW_BEAT_MS * BUILD_CHECK_BEATS;
 
 /** One step of the self-scroll, and the pause between steps. */
 export const WINDOW_SCROLL_MS = 6_000;
@@ -604,6 +614,103 @@ export function boot(
         }, sheetRetryMs);
     };
 
+    /**
+     * The new-build check for the screens nobody reloads (step 9a-2; PLAN
+     * §5 and §13). It ships in every build and is asked only where a wall
+     * (`?view=window`) or an overlay (`?view=broadcast`) is on screen: the
+     * wall counts its heartbeats, the overlay keeps a timer, and an ordinary
+     * stall or the door arms neither. The verdict, the two checks in a row
+     * and the prefetch are `createBuildCheck`'s; what is here is WHEN the
+     * reload lands. Never under a touch wall's selection or payment, never
+     * within `WINDOW_IDLE_MS` of a touch, and at a card change (a Cycle
+     * step, the corner card's turn, the ticker's wrap); Browse and the rail
+     * preset, which have none, land once the conditions hold. The page is
+     * reloaded as it is, URL and every option. No storage; the timers below
+     * are cleared by `refresh` and by the teardown.
+     */
+    const buildCheck = createBuildCheck(document.documentElement.outerHTML);
+    let buildBeats = 0;
+    let buildChecking = false;
+    let buildReloadPending = false;
+    let buildPoll: ReturnType<typeof setTimeout> | undefined;
+    let buildTimer: ReturnType<typeof setTimeout> | undefined;
+    let buildDueAt: number | undefined;
+    const mayReloadNow = (): boolean => {
+        if (windowPaying !== undefined) {
+            return false;
+        }
+        const params = shopWindowPaints(settled()) ? wallParams() : undefined;
+        if (params === undefined) {
+            return true;
+        }
+        if (wallTouches(params) && selection.size > 0) {
+            return false;
+        }
+        return Date.now() - windowTouchedAt >= WINDOW_IDLE_MS;
+    };
+    /** Does this screen have a card change to land the reload at? */
+    const landsAtCardChange = (): boolean => {
+        if (shopWindowPaints(settled())) {
+            return wallParams()?.mode === 'cycle';
+        }
+        const preset = state.view.broadcast?.preset;
+        return preset === 'ticker' || (preset === 'corner' && carousel !== undefined);
+    };
+    /** At a card change (or by the poll): reload if one is due and nothing forbids it. */
+    const landBuild = (): boolean => {
+        if (!buildReloadPending || stopped || !mayReloadNow()) {
+            return false;
+        }
+        // Asked once: the navigation is on its way, and a second call
+        // would only restart it.
+        buildReloadPending = false;
+        window.location.reload();
+        return true;
+    };
+    const pollBuild = (): void => {
+        if (!buildReloadPending || buildPoll !== undefined || stopped || landsAtCardChange()) {
+            return;
+        }
+        buildPoll = setTimeout(() => {
+            buildPoll = undefined;
+            if (!landBuild()) {
+                pollBuild();
+            }
+        }, WINDOW_SCROLL_MS);
+    };
+    const runBuildCheck = async (): Promise<void> => {
+        if (buildChecking || stopped) {
+            return;
+        }
+        buildChecking = true;
+        try {
+            const verdict = await buildCheck.check();
+            if (stopped) {
+                return;
+            }
+            buildReloadPending = verdict === 'reload';
+            if (buildReloadPending && !landsAtCardChange() && !landBuild()) {
+                pollBuild();
+            }
+        } finally {
+            buildChecking = false;
+        }
+    };
+    /** The overlay's own timer: due-time kept across `refresh`'s clear, like the card's, so a failing overlay is still asked. */
+    const syncBuildTimer = (): void => {
+        if (buildTimer !== undefined || stopped || state.view.broadcast === undefined) {
+            return;
+        }
+        const now = Date.now();
+        buildDueAt ??= now + BUILD_CHECK_MS;
+        buildTimer = setTimeout(function due() {
+            buildTimer = undefined;
+            buildDueAt = Date.now() + BUILD_CHECK_MS;
+            void runBuildCheck();
+            syncBuildTimer();
+        }, Math.max(0, buildDueAt - now));
+    };
+
     const clearBroadcastTimers = (): void => {
         if (carousel !== undefined) {
             clearTimeout(carousel);
@@ -630,6 +737,13 @@ export function boot(
         windowBeat = undefined;
         windowRoll = undefined;
         windowPayingTimer = undefined;
+        for (const timer of [buildPoll, buildTimer]) {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+            }
+        }
+        buildPoll = undefined;
+        buildTimer = undefined;
         if (CARRIES_WORN_ONLY_LOOKS && sheetRetry !== undefined) {
             clearTimeout(sheetRetry);
             sheetRetry = undefined;
@@ -2185,6 +2299,9 @@ export function boot(
         if (params === undefined || params.preset !== 'corner') {
             return;
         }
+        if (landBuild()) {
+            return;
+        }
         const n = broadcastCards(withRail(state.view)).length;
         // One card and nothing to turn to stands; one card on each rail
         // under `all` still takes turns.
@@ -2242,6 +2359,9 @@ export function boot(
     const advanceTicker = (): void => {
         const params = state.view.broadcast;
         if (params === undefined || params.preset !== 'ticker') {
+            return;
+        }
+        if (landBuild()) {
             return;
         }
         const cards = broadcastCards(withRail(state.view));
@@ -2394,6 +2514,10 @@ export function boot(
                 // heartbeat, permanently, with nothing on it to say so. The
                 // guard is what keeps the two paths from arming two timers:
                 // on the ordinary path `syncWindow` has already set it.
+                buildBeats += 1;
+                if (buildBeats % BUILD_CHECK_BEATS === 0) {
+                    void runBuildCheck();
+                }
                 void refresh().finally(() => {
                     // Never after the teardown: a beat in flight at it would
                     // arm one more for an app that is gone (CRITIC-CARRYOVER-10
@@ -2405,6 +2529,7 @@ export function boot(
             };
             windowBeat = setTimeout(beat, WINDOW_BEAT_MS);
         }
+        pollBuild();
 
         if (params.mode === 'cycle') {
             if (windowCard === undefined) {
@@ -2447,6 +2572,9 @@ export function boot(
     const advanceWindowCard = (): void => {
         const params = wallParams();
         if (params === undefined) {
+            return;
+        }
+        if (landBuild()) {
             return;
         }
         // The SAME derivation the painter uses, and the same view: the lock
@@ -2531,6 +2659,8 @@ export function boot(
         if (CARRIES_WORN_ONLY_LOOKS) {
             syncSheetRetry();
         }
+        syncBuildTimer();
+        pollBuild();
         if (isBroadcastFailure(state.view.fetch?.kind)) {
             // Only a resolved stall has no socket to heal the screen.
             // `unresolvable` / `unresolved` keep their waiting handle.
