@@ -718,7 +718,10 @@ export function boot(
         }, WINDOW_SCROLL_MS);
     };
     const runBuildCheck = async (): Promise<void> => {
-        if (buildChecking || stopped || !unattended()) {
+        // A page with no built script (a dev server, a bare test document) has
+        // no build to follow: nothing is asked. This only gates; the baseline
+        // is still the first network read, never this document.
+        if (buildChecking || stopped || !unattended() || document.querySelector('script[src^="/assets/"]') === null) {
             return;
         }
         buildChecking = true;

@@ -141,6 +141,10 @@ describe('the-new-build-check', () => {
         plan = { root: 'A', assets: 'ok' };
         calls = [];
         reload = vi.fn();
+        // The page is a built one (a script from /assets/); an element appended to the head would be loaded, so the query is answered instead.
+        const real = document.querySelector.bind(document);
+        vi.spyOn(document, 'querySelector').mockImplementation(((selector: string) =>
+            selector === 'script[src^="/assets/"]' ? ({} as Element) : real(selector)) as never);
         vi.stubGlobal('fetch', stub);
         vi.spyOn(window.location, 'reload').mockImplementation(reload as never);
     });
@@ -434,5 +438,13 @@ describe('the-new-build-check', () => {
         await vi.advanceTimersByTimeAsync(0);
         stop();
         expect(vi.getTimerCount(), 'no timer of this app is left').toBe(0);
+    });
+
+    it('a-page-with-no-built-script-asks-nothing', async () => {
+        vi.mocked(document.querySelector).mockImplementation((() => null) as never);
+        await wall('cycle');
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS * 3);
+        expect(rootChecks()).toBe(0);
     });
 });
