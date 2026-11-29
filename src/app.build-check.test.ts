@@ -4,7 +4,7 @@ import { shaRmd160, toHex } from 'ecash-lib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stallPath } from './domain/route';
 import type { StallView, TokenMeta } from './domain/state';
-import { assetRefs } from './net/buildCheck';
+import { assetRefs, entryScript, runningEntry } from './net/buildCheck';
 
 /*
  * The new-build check for the screens nobody reloads (step 9a-2; PLAN §5
@@ -35,8 +35,10 @@ vi.mock('./net/live', async (importOriginal) => {
 const { boot: bootApp, BUILD_CHECK_BEATS, BUILD_CHECK_MS, WINDOW_BEAT_MS, WINDOW_CARD_MS } = await import('./app');
 
 const running: Array<() => void> = [];
-function boot(...args: Parameters<typeof bootApp>): () => void {
-    const stop = bootApp(...args);
+/** The page is a built one: its entry script is the real shape `/assets/index-<hash>.js`, running build A. */
+const RUNNING_A = 'https://stall.example/assets/index-A.js';
+function boot(root: HTMLElement, load: Parameters<typeof bootApp>[1], options: Parameters<typeof bootApp>[2] = { entryUrl: RUNNING_A }): () => void {
+    const stop = bootApp(root, load, options);
     running.push(stop);
     return stop;
 }
@@ -102,7 +104,7 @@ const page = (x: string): string =>
 
 type Plan = {
     /** What `/` answers: a build letter, or a failure. */
-    root: string | 'reject' | 'status-500' | 'junk' | 'hang';
+    root: string | 'reject' | 'status-500' | 'junk' | 'hang' | 'hang-body';
     /** What each `/assets/` file answers. */
     assets: 'ok' | 'missing' | 'html' | 'reject';
 };
@@ -119,6 +121,11 @@ describe('the-new-build-check', () => {
         calls.push({ url, init });
         if (url === '/') {
             if (plan.root === 'reject') throw new TypeError('network down');
+            if (plan.root === 'hang-body') {
+                // Headers arrive, the body never ends (it errors only when the request is aborted).
+                const body = new ReadableStream({ start: (controller) => init?.signal?.addEventListener('abort', () => controller.error(new Error('aborted'))) });
+                return new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
+            }
             if (plan.root === 'hang') {
                 return new Promise<Response>((_, fail) => init?.signal?.addEventListener('abort', () => fail(new Error('aborted'))));
             }
@@ -141,10 +148,6 @@ describe('the-new-build-check', () => {
         plan = { root: 'A', assets: 'ok' };
         calls = [];
         reload = vi.fn();
-        // The page is a built one (a script from /assets/); an element appended to the head would be loaded, so the query is answered instead.
-        const real = document.querySelector.bind(document);
-        vi.spyOn(document, 'querySelector').mockImplementation(((selector: string) =>
-            selector === 'script[src^="/assets/"]' ? ({} as Element) : real(selector)) as never);
         vi.stubGlobal('fetch', stub);
         vi.spyOn(window.location, 'reload').mockImplementation(reload as never);
     });
@@ -393,14 +396,6 @@ describe('the-new-build-check', () => {
         expect(reload).not.toHaveBeenCalled();
     });
 
-    it('the-pages-own-document-is-never-the-baseline', async () => {
-        // A document that disagrees with the wire (a rewritten tag) must not read as a new build.
-        Object.defineProperty(document.documentElement, 'outerHTML', { get: () => page('Z'), configurable: true });
-        await wall('cycle');
-        await at(BUILD_CHECK_MS * 5);
-        expect(reload).not.toHaveBeenCalled();
-    });
-
     it('one-hung-request-never-ends-the-checks', async () => {
         await wall('cycle');
         plan.root = 'hang';
@@ -440,11 +435,92 @@ describe('the-new-build-check', () => {
         expect(vi.getTimerCount(), 'no timer of this app is left').toBe(0);
     });
 
-    it('a-page-with-no-built-script-asks-nothing', async () => {
-        vi.mocked(document.querySelector).mockImplementation((() => null) as never);
-        await wall('cycle');
+    it('the-running-build-is-the-entry-scripts-own-url', () => {
+        expect(runningEntry('https://stall.cash/assets/index-B1x-xZDt.js')).toBe('/assets/index-B1x-xZDt.js');
+        expect(runningEntry('file:///work/src/app.ts'), 'vitest').toBeUndefined();
+        expect(runningEntry('http://localhost:5173/src/app.ts'), 'a dev server').toBeUndefined();
+        expect(runningEntry('not a url')).toBeUndefined();
+        expect(entryScript(page('B'))).toBe('/assets/index-B.js');
+        expect(entryScript('<script>1</script><link rel="stylesheet" href="/assets/a.css">')).toBeUndefined();
+    });
+
+    it('a-page-not-served-from-assets-asks-nothing', async () => {
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=window&mode=cycle`);
+        const root = document.createElement('div');
+        boot(root, async () => wallState('cycle'), {}); // import.meta.url under vitest is a file URL
+        await vi.advanceTimersByTimeAsync(0);
         plan.root = 'B';
-        await at(BUILD_CHECK_MS * 3);
+        await at(BUILD_CHECK_MS * 4);
         expect(rootChecks()).toBe(0);
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('a-screen-whose-first-read-is-already-new-still-follows-it', async () => {
+        plan.root = 'B'; // deployed before the screen's first check
+        await wall('cycle');
+        await at(BUILD_CHECK_MS * 2 + WINDOW_CARD_MS);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('a-failed-first-read-then-a-deploy-still-follows-it', async () => {
+        plan.root = 'reject';
+        await wall('cycle');
+        await at(BUILD_CHECK_MS * 2);
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS * 2 + WINDOW_CARD_MS);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('a-body-that-never-ends-is-aborted-and-the-checks-go-on', async () => {
+        await wall('cycle');
+        plan.root = 'hang-body';
+        await at(BUILD_CHECK_MS + 1_000);
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS * 2.2);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('a-verdict-for-a-wall-left-and-come-back-to-is-void', async () => {
+        // Pins the verdict guard alone: the gate's own address check would pass again on the way back.
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=window&mode=cycle`);
+        const root = document.createElement('div');
+        boot(root, async () => wallState('cycle'));
+        await vi.advanceTimersByTimeAsync(0);
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS + 1_000);
+        let release: () => void = () => undefined;
+        hold = new Promise<void>((resolve) => (release = resolve));
+        await at(BUILD_CHECK_MS); // the confirming check waits on its prefetch
+        const first = `${location.pathname}${location.search}`;
+        window.history.pushState(null, '', `${stallPath(ADDR)}?view=window&mode=cycle&other=1`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        await at(1_000);
+        release();
+        await at(1_000); // the verdict lands on the other wall
+        window.history.pushState(null, '', first);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        plan.root = 'A'; // nothing new is on offer any more: only a stale verdict could reload
+        await at(WINDOW_CARD_MS + 5_000);
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('a-cancelled-ticker-animation-lets-a-pending-reload-land-at-the-guard', async () => {
+        // A ribbon is measured (widths given) and running, but its animation never iterates.
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            const w = this.classList.contains('tk-run') ? 2400 : this.classList.contains('tk-clip') ? 1550 : 100;
+            return { width: w, height: 80, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 80, toJSON: () => ({}) } as DOMRect;
+        });
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=broadcast&preset=ticker`);
+        const root = document.createElement('div');
+        boot(root, async () => overlayState('ticker'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(root.querySelector('.tk-run'), 'a ribbon is painted').not.toBeNull();
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS * 2 + 1_000);
+        await at(120_000); // two passes (about 88 s) with no wrap
+        expect(reload).toHaveBeenCalledTimes(1);
     });
 });

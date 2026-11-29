@@ -25,7 +25,7 @@ import {
 } from './domain/lookTable';
 import { DEFAULT_THEME, DEFAULT_THEME_ID } from './domain/theme';
 import { loadHeldTokens, loadHoldings } from './net/holdings';
-import { createBuildCheck } from './net/buildCheck';
+import { createBuildCheck, runningEntry } from './net/buildCheck';
 import { fetchXecPrice } from './net/price';
 import {
     DEFAULT_FIAT_CODE,
@@ -489,6 +489,7 @@ export type AppState = {
 export function boot(
     root: HTMLElement,
     load: () => Promise<AppState> = loadCurrent,
+    options: { readonly entryUrl?: string } = {},
 ): () => void {
     /**
      * Every refresh claims a generation. A response that resolves after a newer
@@ -628,14 +629,13 @@ export function boot(
      * reloaded as it is, URL and every option. No storage; the timers below
      * are cleared by `refresh` and by the teardown.
      */
-    const buildCheck = createBuildCheck();
+    // The running build is this module's own URL (the entry script, bundled into it): no DOM read, no baseline read.
+    const buildCheck = createBuildCheck(runningEntry(options.entryUrl ?? import.meta.url));
     let buildBeats = 0;
     let buildChecking = false;
     let buildReloadPending = false;
     /** The page address a pending reload was decided for; another address drops it. */
     let buildFor: string | undefined;
-    /** Has the baseline read been asked for? One read when a wall or an overlay first arms. */
-    let buildBaselined = false;
     let buildPoll: ReturnType<typeof setTimeout> | undefined;
     let buildTimer: ReturnType<typeof setTimeout> | undefined;
     let buildDueAt: number | undefined;
@@ -718,10 +718,7 @@ export function boot(
         }, WINDOW_SCROLL_MS);
     };
     const runBuildCheck = async (): Promise<void> => {
-        // A page with no built script (a dev server, a bare test document) has
-        // no build to follow: nothing is asked. This only gates; the baseline
-        // is still the first network read, never this document.
-        if (buildChecking || stopped || !unattended() || document.querySelector('script[src^="/assets/"]') === null) {
+        if (buildChecking || stopped || !unattended()) {
             return;
         }
         buildChecking = true;
@@ -743,19 +740,11 @@ export function boot(
             buildChecking = false;
         }
     };
-    /** One read of `/` when an unattended screen first arms: the baseline every later read is held to. */
-    const baselineBuild = (): void => {
-        if (!buildBaselined && !stopped && unattended()) {
-            buildBaselined = true;
-            void runBuildCheck();
-        }
-    };
     /** The overlay's own timer: due-time kept across `refresh`'s clear, like the card's, so a failing overlay is still asked. */
     const syncBuildTimer = (): void => {
         if (buildTimer !== undefined || stopped || !unattended()) {
             return;
         }
-        baselineBuild();
         const now = Date.now();
         buildDueAt ??= now + BUILD_CHECK_MS;
         buildTimer = setTimeout(function due() {
@@ -2255,6 +2244,12 @@ export function boot(
                 tickerGuard = setTimeout(() => {
                     tickerGuard = undefined;
                     tickerRunning = false;
+                    // Two passes and no wrap: a cancelled ribbon never iterates, so a
+                    // reload waiting for the wrap lands here (the next paint rebuilds
+                    // the ribbon and would wait again).
+                    if (landBuild()) {
+                        return;
+                    }
                     paint();
                 }, 2 * passMs);
             }
@@ -2584,7 +2579,6 @@ export function boot(
             };
             windowBeat = setTimeout(beat, WINDOW_BEAT_MS);
         }
-        baselineBuild();
         pollBuild();
 
         if (params.mode === 'cycle') {

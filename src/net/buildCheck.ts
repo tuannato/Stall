@@ -2,31 +2,34 @@
  * Has a new build been deployed? (step 9a-2; STEP-9-PLAN §5 and §13)
  *
  * Asked only by the screens nobody reloads: the shop window and the stream
- * overlay (`app.ts`, `BUILD_CHECK_BEATS`). It fetches the document at `/`
- * with `cache: 'no-store'` and reads every `/assets/` reference in it — the
- * module script and the stylesheet(s), so a deploy that changes only CSS is a
- * new build too. **It says "reload" only when all of these hold:**
- * - a 200 answer names a set of `/assets/` references other than the first
- *   answer's (the baseline);
- * - **the same new set is seen on two checks in a row**, about ten minutes
- *   apart, so a bad deploy that is rolled back is never followed (a check
- *   that sees the old set again forgets the candidate);
- * - **each new reference was fetched first** and answered 200 with the right
- *   content type (JavaScript for a script or a module preload, CSS for a
- *   stylesheet): a reload never lands on assets the edge cannot serve, and
- *   the fetch warms the immutable cache.
+ * overlay (`app.ts`, `BUILD_CHECK_BEATS`). **The running build is the entry
+ * script this page was loaded from** (`import.meta.url` of the entry module,
+ * handed in by `app.ts`): no DOM read and no baseline read, so a deploy that
+ * lands before the first check, or a first read that fails, cannot pin the
+ * screen to the build it already runs. A running URL not under `/assets/`
+ * (vitest, a dev server) means there is no build to follow: nothing is asked.
+ *
+ * A check fetches the document at `/` with `cache: 'no-store'` and reads its
+ * entry script. **It says "reload" only when all of these hold:**
+ * - a 200 answer names an entry script other than the running one;
+ * - **the same new entry script is seen on two checks in a row**, about ten
+ *   minutes apart, so a bad deploy that is rolled back is never followed (a
+ *   check that sees the running script again forgets the candidate);
+ * - **every `/assets/` file the new document names was fetched first** and
+ *   answered 200 with the right content type (JavaScript or CSS): a reload
+ *   never lands on assets the edge cannot serve, and the fetch warms the
+ *   immutable cache.
  *
  * A network error, a non-200, a page it cannot read, a failed prefetch: "no
- * news", and nothing changes — an origin we cannot reach never swaps a
- * self-healing paint for the browser's error page. **No storage of any
- * kind, and it cannot loop**: after the reload the running set is the new
- * one. The candidate lives in the closure of one running page.
+ * news", and nothing changes. **Each request's deadline covers its body**: a
+ * response that stalls after its headers is aborted too. No storage of any
+ * kind, and it cannot loop: after the reload the running script is the new
+ * one.
  *
- * Pure but for the fetch it is handed; no `document` here (`src/net/` never
- * touches it). The running set is the first read of `/` itself (below).
+ * Pure but for the fetch it is handed; no `document` here.
  */
 
-/** A deadline on each request: an unattended screen must not wait on one for ever. */
+/** A deadline on each request, body included: an unattended screen must not wait on one for ever. */
 export const BUILD_CHECK_TIMEOUT_MS = 30_000;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -55,7 +58,27 @@ export function assetRefs(html: string): readonly string[] {
     return [...found].sort();
 }
 
-const key = (refs: readonly string[]): string => refs.join('\n');
+/** The entry module's own script: the first `<script src>` under `/assets/`, or undefined. */
+export function entryScript(html: string): string | undefined {
+    const text = html.replace(/<!--[\s\S]*?-->/g, '');
+    for (const tag of text.match(/<script\b[^>]*>/gi) ?? []) {
+        const src = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag)?.slice(1).find((v) => v !== undefined);
+        if (src !== undefined && src.startsWith('/assets/')) {
+            return src.split(/[?#]/)[0];
+        }
+    }
+    return undefined;
+}
+
+/** The path of the running entry script when it is a built one (under `/assets/`), else undefined. */
+export function runningEntry(moduleUrl: string): string | undefined {
+    try {
+        const path = new URL(moduleUrl, 'http://localhost').pathname;
+        return path.startsWith('/assets/') ? path : undefined;
+    } catch {
+        return undefined;
+    }
+}
 
 /** The content type a reference must answer with, by its extension; undefined for one we cannot judge. */
 function wantedType(ref: string): RegExp | undefined {
@@ -69,15 +92,17 @@ function wantedType(ref: string): RegExp | undefined {
 }
 
 /**
- * One request under a deadline of our own: an AbortController and a timer,
- * never `AbortSignal.timeout`, which an older browser (an old TV) lacks —
- * there one hung request would leave the page checking for ever.
+ * One request and the reading of its body under one deadline of our own: an
+ * AbortController and a timer, never `AbortSignal.timeout` (an older browser,
+ * an old TV, lacks it). The timer stays armed until `read` has the body and
+ * is cleared after: a body that stalls after its headers is aborted, where
+ * clearing at the headers left `buildChecking` set for the page's life.
  */
-async function bounded(fetchFn: Fetch, url: string, init: RequestInit): Promise<Response> {
+async function bounded<T>(fetchFn: Fetch, url: string, init: RequestInit, read: (res: Response) => Promise<T | undefined>): Promise<T | undefined> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), BUILD_CHECK_TIMEOUT_MS);
     try {
-        return await fetchFn(url, { ...init, signal: controller.signal });
+        return await read(await fetchFn(url, { ...init, signal: controller.signal }));
     } finally {
         clearTimeout(timer);
     }
@@ -88,13 +113,16 @@ async function prefetched(fetchFn: Fetch, ref: string): Promise<boolean> {
     if (want === undefined) {
         return false;
     }
-    const res = await bounded(fetchFn, ref, {});
-    if (res.status !== 200 || !want.test(res.headers.get('content-type') ?? '')) {
-        return false;
-    }
-    // Read to the end: the cache holds the file only once it has all arrived.
-    await res.arrayBuffer();
-    return true;
+    return (
+        (await bounded(fetchFn, ref, {}, async (res) => {
+            if (res.status !== 200 || !want.test(res.headers.get('content-type') ?? '')) {
+                return false;
+            }
+            // Read to the end: the cache holds the file only once it has all arrived.
+            await res.arrayBuffer();
+            return true;
+        })) === true
+    );
 }
 
 export type BuildCheck = {
@@ -102,46 +130,34 @@ export type BuildCheck = {
     check(): Promise<'reload' | 'wait'>;
 };
 
-/**
- * `fetchFn` defaults to the page's own `fetch`. **The baseline is the first
- * network read of `/`, never the page's own DOM** (the critic's P3-6): a
- * script rewriting tags in the document (an edge transform, a kiosk
- * extension) would make every later read a "new build" and reload the screen
- * for ever. Both sides of the comparison are then the wire's. Until a read
- * has answered there is no baseline and no reload.
- */
-export function createBuildCheck(fetchFn: Fetch = (input, init) => fetch(input, init)): BuildCheck {
-    /** The set the first answer named. */
-    let baseline: string | undefined;
-    let baselineRefs: readonly string[] = [];
-    /** The set that differed from the baseline on the last check, if any. */
+/** `running` is the entry script's path (`runningEntry`); with none, no check asks anything. */
+export function createBuildCheck(running: string | undefined, fetchFn: Fetch = (input, init) => fetch(input, init)): BuildCheck {
+    /** The entry script a check saw last that is not the running one. */
     let candidate: string | undefined;
     return {
         async check() {
+            if (running === undefined) {
+                return 'wait';
+            }
             try {
-                const res = await bounded(fetchFn, '/', { cache: 'no-store' });
-                if (res.status !== 200) {
+                const html = await bounded(fetchFn, '/', { cache: 'no-store' }, async (res) => (res.status === 200 ? await res.text() : undefined));
+                if (html === undefined) {
                     return 'wait';
                 }
-                const seen = assetRefs(await res.text());
-                if (seen.length === 0) {
+                const entry = entryScript(html);
+                if (entry === undefined) {
                     return 'wait';
                 }
-                if (baseline === undefined) {
-                    baseline = key(seen);
-                    baselineRefs = seen;
-                    return 'wait';
-                }
-                if (key(seen) === baseline) {
-                    // The old set again: a rollback, or nothing new. Forget any candidate.
+                if (entry === running) {
+                    // The running build again: a rollback, or nothing new. Forget any candidate.
                     candidate = undefined;
                     return 'wait';
                 }
-                if (candidate !== key(seen)) {
-                    candidate = key(seen);
+                if (candidate !== entry) {
+                    candidate = entry;
                     return 'wait';
                 }
-                for (const ref of seen.filter((r) => !baselineRefs.includes(r))) {
+                for (const ref of assetRefs(html)) {
                     if (!(await prefetched(fetchFn, ref))) {
                         return 'wait';
                     }
