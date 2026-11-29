@@ -151,10 +151,12 @@ working accept, and there is no accept.
   by recommendation; STEP-9-PLAN §4, §5, §6, §9, §13).** (1) **A wall and an
   overlay check for a new build**, in every build (`src/net/buildCheck.ts`,
   `BUILD_CHECK_BEATS` 10 so about ten minutes, a wall on its heartbeat, an
-  overlay on its own timer): it fetches `/` with `no-store`, compares every
-  `/assets/` reference (the module script and the stylesheet), and reloads
-  only when the same new set is seen on two checks in a row and each new file
-  was fetched first and answered 200 with the right type; never under a
+  overlay on its own timer): it fetches `/` with `no-store`, compares its entry script
+  with the running one (this page's own `import.meta.url`), prefetches every
+  `/assets/` reference, and reloads only when the same new entry is seen on
+  two checks in a row and each file was fetched first and answered 200 with
+  the right type (the entry's name moves with its CSS and holds the boot
+  module: `the-boot-module-is-in-the-entry-chunk-the-document-names`); never under a
   touch-wall selection or payment or within `WINDOW_IDLE_MS` of a touch, and
   at a card change (Browse and the rail land at once). No storage. After the
   9a production dispatch the owner reloads, by hand, any wall or overlay he

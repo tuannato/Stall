@@ -160,6 +160,60 @@ describe('nothing-is-served-as-a-data-url', () => {
     }, 120_000);
 });
 
+/**
+ * The new-build check follows the page's own entry script (`import.meta.url`
+ * of the module `boot` lives in, `runningEntry`, step 9a-2), so one fact must
+ * hold in the built page: `src/app.ts` sits in the one JS chunk `index.html`
+ * names, under `/assets/`. If it did not (a `manualChunks`, an `import()` of
+ * the boot module, a second entry), the running script would never equal the
+ * document's and every unattended screen would reload about every 20 minutes
+ * for ever. And the entry's name must move with its CSS (a CSS-only deploy is
+ * then a new build): Vite folds the stylesheet into the entry chunk's hash.
+ * Cost: three more full builds (about 15 s). Mutation proofs: a `manualChunks`
+ * splitting app.ts out is planted in the test itself and must be refused.
+ */
+describe('the-boot-module-is-in-the-entry-chunk-the-document-names', () => {
+    type Part = { type: string; fileName: string; source?: string | Uint8Array; moduleIds?: string[] };
+    const named = (parts: Part[]): string | undefined => /<script[^>]*\ssrc="(\/assets\/[^"]+\.js)"/.exec(String(parts.find((part) => part.fileName === 'index.html')?.source ?? ''))?.[1];
+    const problems = (parts: Part[]): string[] => {
+        const entryPath = named(parts);
+        if (entryPath === undefined) {
+            return ['index.html names no module script under /assets/'];
+        }
+        const out: string[] = [];
+        const chunks = parts.filter((part) => part.type === 'chunk');
+        if (chunks.length !== 1) {
+            out.push(`${chunks.length} JS chunks are emitted, where the entry must be the only one`);
+        }
+        const entry = chunks.find((part) => `/${part.fileName}` === entryPath);
+        if (entry === undefined) {
+            out.push(`no chunk is ${entryPath}`);
+        } else if (!(entry.moduleIds ?? []).some((id) => /\/src\/app\.ts$/.test(id))) {
+            out.push(`${entryPath} does not contain src/app.ts`);
+        }
+        return out;
+    };
+
+    it('holds in the real build, goes red when manualChunks splits app.ts out, and the entry name moves with a CSS-only change', async () => {
+        const real = ((await build({ logLevel: 'silent', build: { write: false } })) as unknown as { output: Part[] }).output;
+        expect(problems(real)).toEqual([]);
+        expect(named(real)).toMatch(/^\/assets\/index-[\w-]+\.js$/);
+
+        const split = ((await build({
+            logLevel: 'silent',
+            build: { write: false, rollupOptions: { output: { manualChunks: (id: string) => (/\/src\/app\.ts$/.test(id) ? 'boot' : undefined) } } },
+        })) as unknown as { output: Part[] }).output;
+        expect(problems(split), 'a planted manualChunks that splits app.ts out is refused').not.toEqual([]);
+
+        const restyled = ((await build({
+            logLevel: 'silent',
+            plugins: [{ name: 'plant-one-css-rule', transform: (code: string, id: string) => (id.endsWith('/src/ui/stall.css') ? `${code}\n.planted-one-rule { color: red; }\n` : undefined) }],
+            build: { write: false },
+        })) as unknown as { output: Part[] }).output;
+        expect(named(restyled), 'one CSS rule moves the entry script\'s name').not.toBe(named(real));
+    }, 240_000);
+});
+
 /*
  * The weight guard, split by who pays (step 6, 6.1 of the step-6 plan v2):
  * `scripts/weight-buckets.mjs` puts every emitted file in one bucket —

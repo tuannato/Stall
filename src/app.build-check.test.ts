@@ -523,4 +523,27 @@ describe('the-new-build-check', () => {
         await at(120_000); // two passes (about 88 s) with no wrap
         expect(reload).toHaveBeenCalledTimes(1);
     });
+
+    it('refresh-clears-the-build-timers-and-the-sync-arms-them-again', async () => {
+        // Pin: `refresh` clears the build timers at once (the load is held), and the paint after it arms them again.
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=broadcast&preset=rail`);
+        const root = document.createElement('div');
+        let calls2 = 0;
+        let release2: () => void = () => undefined;
+        boot(root, async () => {
+            calls2 += 1;
+            if (calls2 > 1) {
+                await new Promise<void>((resolve) => (release2 = resolve));
+            }
+            return overlayState('rail');
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vi.getTimerCount(), 'the overlay timer stands').toBeGreaterThan(0);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        expect(vi.getTimerCount(), 'refresh cleared every timer while its load is out').toBe(0);
+        release2();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vi.getTimerCount(), 'and the paint arms the check again').toBeGreaterThan(0);
+    });
 });
