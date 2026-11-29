@@ -15,7 +15,7 @@ describe('embed-image-matches-the-edge-card', () => {
             expect(embedImagePath(id), `theme ${id}`).toBe(ogImageFor(id));
         }
         expect(embedImagePath(0x7f)).toBe(ogImageFor(0x7f));
-        expect(new Set([0x01, 0x02, 0x03].map(embedImagePath)).size, 'three looks, three cards').toBe(3);
+        expect(new Set([0x01, 0x02, 0x03].map((id) => embedImagePath(id))).size, 'three looks, three cards').toBe(3);
     });
 });
 

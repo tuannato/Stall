@@ -145,6 +145,8 @@ const MAY_TAKE: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map([
             ['FONT_STACKS', 'the shipped font stacks, a constant list'],
             ['THEME_ID_BYTES', "the theme push's width, a wire constant"],
             ['themeVars', "a row's custom properties, from the row it is handed"],
+            ['FREE_PRIVATE_LOOK_IDS', "a public list of ids, a constant: the card table (`ogCard.ts`, step 9a-2) asks an id's membership, never a row"],
+            ['RELEASED_LOOK_IDS', "a public list of ids, a constant: the card table (`ogCard.ts`, step 9a-2) asks an id's membership, never a row"],
         ]),
     ],
     [

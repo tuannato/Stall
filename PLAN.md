@@ -147,6 +147,31 @@ working accept, and there is no accept.
 
 ## Decided — do not re-argue
 
+- **Step 9a-2: the app's three parts, nothing released (owner, 2026-11-22,
+  by recommendation; STEP-9-PLAN §4, §5, §6, §9, §13).** (1) **A wall and an
+  overlay check for a new build**, in every build (`src/net/buildCheck.ts`,
+  `BUILD_CHECK_BEATS` 10 so about ten minutes, a wall on its heartbeat, an
+  overlay on its own timer): it fetches `/` with `no-store`, compares its entry script
+  with the running one (this page's own `import.meta.url`), prefetches every
+  `/assets/` reference, and reloads only when the same new entry is seen on
+  two checks in a row and each file was fetched first and answered 200 with
+  the right type (the entry's name moves with its CSS and holds the boot
+  module: `the-boot-module-is-in-the-entry-chunk-the-document-names`); never under a
+  touch-wall selection or payment or within `WINDOW_IDLE_MS` of a touch, and
+  at a card change (Browse and the rail land at once). No storage. After the
+  9a production dispatch the owner reloads, by hand, any wall or overlay he
+  knows of: a screen that booted before it cannot learn to check. (2) **One
+  card table** (`src/domain/ogCard.ts`, read by `ogImageFor` and
+  `embedImagePath`): an id maps to its own `/og/look-<hex>.png` only when it
+  is in both `FREE_PRIVATE_LOOK_IDS` and `RELEASED_LOOK_IDS`; today both are
+  empty, so nothing maps differently; the dist check holds a carried look the
+  table names to its card. (3) **The look copy is fenced**
+  (`no-copy-promises-a-look-is-free-for-ever`: `HOME_DECK_CAP`, the guide's
+  Looks chapter and the README's looks bullet never say free, for ever,
+  always or new; the copy itself changes in 9b), and **the probe paints a
+  free carried look from a record** as production does (`paintView`), a paid
+  one still through the try-on.
+
 - **Step 9a-1: the fixture sits at its own id, the deploy road carries only
   released or listed looks, and production runs through `looks` (owner,
   2026-11-22, D-2026-11-22-07 and -08, by recommendation; STEP-9-PLAN §2,

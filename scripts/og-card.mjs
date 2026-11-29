@@ -5,13 +5,14 @@
  * show for a stall wearing it. A build that carries the look emits it, byte
  * for byte as git holds it, at `og/look-<id as two lower-case hex digits>.png`
  * (`ogCardPath`); a look with no `og.png` emits nothing. **Nothing names the
- * card yet**: the edge (`functions/`) still answers Modern's card for every
- * id in step 8 (`ogImageFor`, `embedImagePath`, held by value over every
- * reserved id), and step 9 makes that change on purpose
- * (`the-edge-never-names-a-look-card`). **Step 9 must also decide which weight
- * bucket the card belongs in**: once `embedImagePath` names it, the Studio's
- * embed sheet and every pasted widget fetch it, and the shipped cards are
- * counted in `public/` for that reason (on demand has 8,614 bytes of room).
+ * card until a look is free and released**: the one card table
+ * (`src/domain/ogCard.ts`, read by `ogImageFor` and `embedImagePath`) maps an
+ * id to this path only when it is in both `FREE_PRIVATE_LOOK_IDS` and
+ * `RELEASED_LOOK_IDS` (`the-edge-names-a-look-card-only-for-a-free-released-id`),
+ * and answers Modern's card for every other id. The card stays in its own
+ * `cards` weight bucket: fetched only on the seller's own road (the Studio's
+ * embed sheet), by unfurlers and by pasted widgets, never every-visitor or
+ * on demand.
  *
  * The card is the one private file served raw (every SVG is re-serialised),
  * so it is read whole (`ogCardProblems`, before the build reads a byte of

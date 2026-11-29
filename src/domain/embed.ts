@@ -1,3 +1,5 @@
+import { cardPathFor } from './ogCard';
+
 /**
  * The one-line HTML a seller pastes into a site of their own: a picture
  * that opens the stall. The cheapest shape of a widget, and the one that
@@ -10,15 +12,9 @@
  * are a different, priced decision.
  */
 
-/** The card for a look, by the id the manifest asked for. Unknown → Modern, as the reader falls back. */
+/** The card for a look, by the id the manifest asked for: the one table, `cardPathFor` (free and released ids get their own card; unknown → Modern, as the reader falls back). */
 export function embedImagePath(themeId: number): string {
-    if (themeId === 0x02) {
-        return '/og/stall-neo.png';
-    }
-    if (themeId === 0x03) {
-        return '/og/stall-rural.png';
-    }
-    return '/og/stall-modern.png';
+    return cardPathFor(themeId);
 }
 
 /** The card's own pixels, halved for a page column. */
