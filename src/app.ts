@@ -628,14 +628,31 @@ export function boot(
      * reloaded as it is, URL and every option. No storage; the timers below
      * are cleared by `refresh` and by the teardown.
      */
-    const buildCheck = createBuildCheck(document.documentElement.outerHTML);
+    const buildCheck = createBuildCheck();
     let buildBeats = 0;
     let buildChecking = false;
     let buildReloadPending = false;
+    /** The page address a pending reload was decided for; another address drops it. */
+    let buildFor: string | undefined;
+    /** Has the baseline read been asked for? One read when a wall or an overlay first arms. */
+    let buildBaselined = false;
     let buildPoll: ReturnType<typeof setTimeout> | undefined;
     let buildTimer: ReturnType<typeof setTimeout> | undefined;
     let buildDueAt: number | undefined;
+    const buildKey = (): string => `${location.pathname}${location.search}`;
+    /**
+     * Is this an unattended screen right now: a painting wall, or a
+     * broadcast overlay over a route that paints one (an `invalid` route
+     * keeps its `broadcast` param and paints the ordinary screen). The gate
+     * fails closed: off these, nothing reloads (the critic's P2-2, P3-3).
+     */
+    const unattended = (): boolean =>
+        shopWindowPaints(settled()) ||
+        (state.view.broadcast !== undefined && state.view.route.kind !== 'invalid');
     const mayReloadNow = (): boolean => {
+        if (!unattended() || buildFor !== buildKey()) {
+            return false;
+        }
         if (windowPaying !== undefined) {
             return false;
         }
@@ -648,17 +665,39 @@ export function boot(
         }
         return Date.now() - windowTouchedAt >= WINDOW_IDLE_MS;
     };
-    /** Does this screen have a card change to land the reload at? */
+    /**
+     * Does this screen have a card change to land the reload at? A ticker
+     * only where a ribbon is running (its wrap) or its still pager is armed:
+     * an empty, opening or failed ticker has no wrap and polls. A corner card
+     * where a carousel will run (the same condition `syncCarousel` arms it
+     * on), so a verdict landing while `refresh` has cleared the timer waits
+     * for the next card rather than cutting this one.
+     */
     const landsAtCardChange = (): boolean => {
         if (shopWindowPaints(settled())) {
             return wallParams()?.mode === 'cycle';
         }
         const preset = state.view.broadcast?.preset;
-        return preset === 'ticker' || (preset === 'corner' && carousel !== undefined);
+        if (preset === 'ticker') {
+            return tickerRunning || tickerStill;
+        }
+        if (preset === 'corner') {
+            return (
+                broadcastCards(withRail(state.view)).length >= 2 || broadcastTurns(withRail(state.view))
+            );
+        }
+        return false;
     };
     /** At a card change (or by the poll): reload if one is due and nothing forbids it. */
     const landBuild = (): boolean => {
-        if (!buildReloadPending || stopped || !mayReloadNow()) {
+        if (!buildReloadPending || stopped) {
+            return false;
+        }
+        if (!mayReloadNow()) {
+            // Not this screen any more (left the wall, another stall): the decision is void.
+            if (!unattended() || buildFor !== buildKey()) {
+                buildReloadPending = false;
+            }
             return false;
         }
         // Asked once: the navigation is on its way, and a second call
@@ -679,16 +718,21 @@ export function boot(
         }, WINDOW_SCROLL_MS);
     };
     const runBuildCheck = async (): Promise<void> => {
-        if (buildChecking || stopped) {
+        if (buildChecking || stopped || !unattended()) {
             return;
         }
         buildChecking = true;
+        const asked = buildKey();
         try {
             const verdict = await buildCheck.check();
-            if (stopped) {
+            // A check that outlived its screen decides nothing for the one
+            // that stands now (left the wall, another stall).
+            if (stopped || asked !== buildKey() || !unattended()) {
+                buildReloadPending = false;
                 return;
             }
             buildReloadPending = verdict === 'reload';
+            buildFor = buildReloadPending ? asked : undefined;
             if (buildReloadPending && !landsAtCardChange() && !landBuild()) {
                 pollBuild();
             }
@@ -696,11 +740,19 @@ export function boot(
             buildChecking = false;
         }
     };
+    /** One read of `/` when an unattended screen first arms: the baseline every later read is held to. */
+    const baselineBuild = (): void => {
+        if (!buildBaselined && !stopped && unattended()) {
+            buildBaselined = true;
+            void runBuildCheck();
+        }
+    };
     /** The overlay's own timer: due-time kept across `refresh`'s clear, like the card's, so a failing overlay is still asked. */
     const syncBuildTimer = (): void => {
-        if (buildTimer !== undefined || stopped || state.view.broadcast === undefined) {
+        if (buildTimer !== undefined || stopped || !unattended()) {
             return;
         }
+        baselineBuild();
         const now = Date.now();
         buildDueAt ??= now + BUILD_CHECK_MS;
         buildTimer = setTimeout(function due() {
@@ -2529,6 +2581,7 @@ export function boot(
             };
             windowBeat = setTimeout(beat, WINDOW_BEAT_MS);
         }
+        baselineBuild();
         pollBuild();
 
         if (params.mode === 'cycle') {

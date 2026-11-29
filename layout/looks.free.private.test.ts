@@ -68,10 +68,14 @@ describe('a-free-carried-look-is-painted-by-the-record-road-too', () => {
         expect(harnessGateFaults()).toEqual([]);
     });
 
-    it('a paid look keeps the try-on (the other file: looks.private.test.ts)', () => {
-        // The shipped paid id list is `[0x04, 0xfc]`; here 0xfc is planted free, so the
-        // contrast is the planted list itself: nothing but a free id takes the record road.
+    it('a paid look keeps the try-on while a free one takes the record road, in the same page', () => {
+        // Here the lists are mocked: PAID is [0x04] and FREE is [0xfc] (not the shipped lists).
         const fixture = lookById(FIXTURE_ID);
-        expect(paintView(base, { ...fixture, id: 0x04 }, []).previewLook, 'a paid id: the try-on').toEqual({ themeId: 0x04, attachmentFlags: 0 });
+        const paid = paintView(base, { ...fixture, id: 0x04 }, []);
+        expect(paid.previewLook, 'a paid id: the try-on').toEqual({ themeId: 0x04, attachmentFlags: 0 });
+        expect(paid.recordTheme, 'and no record').toBe(base.recordTheme);
+        const free = paintView(base, fixture, []);
+        expect(free.previewLook, 'a free id: no try-on').toBe(base.previewLook);
+        expect(free.recordTheme, 'a record').toBe(fixture.theme);
     });
 });

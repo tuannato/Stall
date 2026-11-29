@@ -79,10 +79,10 @@ const wallState = (mode: 'cycle' | 'browse') => ({
     offers: OFFERS,
 });
 
-const overlayState = (preset: 'corner' | 'rail') => ({
+const overlayState = (preset: 'corner' | 'rail' | 'ticker', fetchKind: 'offers' | 'empty' = 'offers', route: 'pubkey' | 'invalid' = 'pubkey') => ({
     view: {
-        route: { kind: 'pubkey' as const, pubkeyHex: PK, address: ADDR },
-        fetch: { kind: 'offers' as const, offers: OFFERS },
+        route: route === 'invalid' ? { kind: 'invalid' as const, raw: 'x' } : { kind: 'pubkey' as const, pubkeyHex: PK, address: ADDR },
+        fetch: fetchKind === 'empty' ? { kind: 'empty' as const } : { kind: 'offers' as const, offers: OFFERS },
         overlay: { kind: 'idle' as const },
         address: ADDR,
         stallName: 'Riverside Goods',
@@ -102,7 +102,7 @@ const page = (x: string): string =>
 
 type Plan = {
     /** What `/` answers: a build letter, or a failure. */
-    root: string | 'reject' | 'status-500' | 'junk';
+    root: string | 'reject' | 'status-500' | 'junk' | 'hang';
     /** What each `/assets/` file answers. */
     assets: 'ok' | 'missing' | 'html' | 'reject';
 };
@@ -111,17 +111,23 @@ describe('the-new-build-check', () => {
     let plan: Plan;
     let calls: Array<{ url: string; init?: RequestInit }>;
     let reload: ReturnType<typeof vi.fn>;
+    /** While set, every `/assets/` answer waits for it: a check held in flight. */
+    let hold: Promise<void> | undefined;
 
     const stub = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const url = String(input);
         calls.push({ url, init });
         if (url === '/') {
             if (plan.root === 'reject') throw new TypeError('network down');
+            if (plan.root === 'hang') {
+                return new Promise<Response>((_, fail) => init?.signal?.addEventListener('abort', () => fail(new Error('aborted'))));
+            }
             if (plan.root === 'status-500') return new Response('oops', { status: 500, headers: { 'content-type': 'text/html' } });
             if (plan.root === 'junk') return new Response('<html>not our page</html>', { status: 200, headers: { 'content-type': 'text/html' } });
             return new Response(page(plan.root), { status: 200, headers: { 'content-type': 'text/html' } });
         }
         if (url.startsWith('/assets/')) {
+            if (hold !== undefined) await hold;
             if (plan.assets === 'reject') throw new TypeError('network down');
             if (plan.assets === 'missing') return new Response('nope', { status: 404, headers: { 'content-type': 'text/html' } });
             if (plan.assets === 'html') return new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } });
@@ -137,10 +143,6 @@ describe('the-new-build-check', () => {
         reload = vi.fn();
         vi.stubGlobal('fetch', stub);
         vi.spyOn(window.location, 'reload').mockImplementation(reload as never);
-        // The running document is build A, as `boot` reads it once. The text
-        // is stubbed rather than parsed in: an element appended to the head
-        // would be loaded, and a test may not reach the network.
-        Object.defineProperty(document.documentElement, 'outerHTML', { get: () => page('A'), configurable: true });
     });
     afterEach(() => {
         for (const stop of running.splice(0)) {
@@ -150,6 +152,7 @@ describe('the-new-build-check', () => {
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
         delete (document.documentElement as { outerHTML?: string }).outerHTML;
+        hold = undefined;
     });
 
     const wall = async (mode: 'cycle' | 'browse' = 'cycle', search = ''): Promise<HTMLElement> => {
@@ -340,5 +343,96 @@ describe('the-new-build-check', () => {
         // The ordinary stall has no `window` or `broadcast` option, so strip it as the URL would.
         expect(rootChecks(), 'no check on a stall or the door').toBe(0);
         expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('a-ticker-with-nothing-to-wrap-still-follows-a-new-build', async () => {
+        // An empty stall's ticker builds no ribbon, so no wrap ever comes: it lands by the poll.
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=broadcast&preset=ticker`);
+        const root = document.createElement('div');
+        boot(root, async () => overlayState('ticker', 'empty'));
+        await vi.advanceTimersByTimeAsync(0);
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS * 2 + 10_000);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('a-reload-decided-on-a-wall-never-lands-on-the-stall-left-for-it', async () => {
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=window&mode=cycle`);
+        const root = document.createElement('div');
+        boot(root, async () => (location.search.includes('view=window') ? wallState('cycle') : { view: { ...wallState('cycle').view, window: undefined } as unknown as StallView, offers: OFFERS }));
+        await vi.advanceTimersByTimeAsync(0);
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS + 1_000); // first sighting
+        let release: () => void = () => undefined;
+        hold = new Promise<void>((resolve) => (release = resolve));
+        await at(BUILD_CHECK_MS); // the confirming check starts and waits on its prefetch
+        // The seller goes to the ordinary stall in this same document.
+        window.history.pushState(null, '', stallPath(ADDR));
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        await at(1_000);
+        release();
+        await at(WINDOW_CARD_MS + 60_000);
+        expect(reload, 'the verdict was for a wall this page no longer is').not.toHaveBeenCalled();
+    });
+
+    it('an-overlay-over-an-unreadable-link-never-checks', async () => {
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=broadcast&preset=corner`);
+        const root = document.createElement('div');
+        boot(root, async () => overlayState('corner', 'offers', 'invalid'));
+        await vi.advanceTimersByTimeAsync(0);
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS * 4);
+        expect(rootChecks()).toBe(0);
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('the-pages-own-document-is-never-the-baseline', async () => {
+        // A document that disagrees with the wire (a rewritten tag) must not read as a new build.
+        Object.defineProperty(document.documentElement, 'outerHTML', { get: () => page('Z'), configurable: true });
+        await wall('cycle');
+        await at(BUILD_CHECK_MS * 5);
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('one-hung-request-never-ends-the-checks', async () => {
+        await wall('cycle');
+        plan.root = 'hang';
+        await at(BUILD_CHECK_MS + 1_000); // a check hangs, then is aborted by its own deadline
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS * 2.2);
+        expect(reload, 'the checks after the hang still ran').toHaveBeenCalledTimes(1);
+    });
+
+    it('a-corner-verdict-lands-at-a-card-change-and-never-mid-card', async () => {
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=broadcast&preset=corner&mode=fixed`);
+        const root = document.createElement('div');
+        boot(root, async () => overlayState('corner'));
+        await vi.advanceTimersByTimeAsync(0);
+        plan.root = 'B';
+        await at(BUILD_CHECK_MS + 100);
+        let release: () => void = () => undefined;
+        hold = new Promise<void>((resolve) => (release = resolve));
+        await at(BUILD_CHECK_MS - 100); // the confirming check is in flight
+        await at(3_000);
+        release();
+        await at(1_000);
+        expect(reload, 'mid-card: the cards turn every 8 s').not.toHaveBeenCalled();
+        await at(8_000);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('the-build-timers-leave-with-the-teardown', async () => {
+        // Pin: timers the check owns (the overlay's, the poll's) are cleared by the teardown.
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', `${stallPath(ADDR)}?view=broadcast&preset=rail`);
+        const root = document.createElement('div');
+        const stop = boot(root, async () => overlayState('rail'));
+        await vi.advanceTimersByTimeAsync(0);
+        stop();
+        expect(vi.getTimerCount(), 'no timer of this app is left').toBe(0);
     });
 });
